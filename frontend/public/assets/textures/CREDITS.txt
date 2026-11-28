@@ -1,11 +1,11 @@
-Textures / HDRI ในโฟลเดอร์นี้ (ใช้ในหน้า line3d.html)
+Textures / HDRI ในโฟลเดอร์นี้ (ใช้ในหน้า line3d.html) — ทั้งหมดจาก Poly Haven, สัญญาอนุญาต CC0 1.0
+(public domain — ใช้เชิงพาณิชย์ได้ ไม่ต้องใส่เครดิต) https://polyhaven.com/license
+ไฟล์ 1k ที่บีบอัด JPEG ใหม่ บางไฟล์ย่อเหลือ 512 px / ปรับสี
 
-concrete_diff.jpg, concrete_nor_gl.jpg, concrete_rough.jpg
-  "Concrete Floor Worn 001" — Poly Haven — https://polyhaven.com/a/concrete_floor_worn_001
-  ไฟล์ 1k ที่บีบอัด JPEG ใหม่
-
-warehouse_1k.hdr
-  "Empty Warehouse 01" — Poly Haven — https://polyhaven.com/a/empty_warehouse_01
-
-สัญญาอนุญาต: CC0 1.0 (public domain) — ใช้เชิงพาณิชย์ได้ ไม่ต้องใส่เครดิต
-https://polyhaven.com/license
+concrete_*   พื้นคอนกรีต         https://polyhaven.com/a/concrete_floor_worn_001
+epoxy_*      พื้นอีพ็อกซีใต้ไลน์   https://polyhaven.com/a/painted_concrete_02   (diff แปลงเป็นโทนเทา หน้าเว็บคูณสีเอง)
+wallpanel_*  ผนังเมทัลชีทลอน      https://polyhaven.com/a/factory_wall          (diff เปลี่ยนจากเขียวเป็นขาวครีม)
+walltile_*   ผนังกระเบื้องส่วนล่าง https://polyhaven.com/a/long_white_tiles
+pillar_*     เสาคอนกรีต          https://polyhaven.com/a/concrete_wall_008
+roof_*       หลังคาเมทัลชีท       https://polyhaven.com/a/corrugated_iron_02
+warehouse_1k.hdr  แสงโกดัง        https://polyhaven.com/a/empty_warehouse_01
