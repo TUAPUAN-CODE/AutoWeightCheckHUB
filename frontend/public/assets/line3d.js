@@ -13,6 +13,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const T_ = (s) => (typeof window.t === 'function' ? window.t(String(s)) : String(s));
 const $ = (id) => document.getElementById(id);
@@ -46,14 +53,16 @@ const fmt1 = (v) => Number(v).toFixed(1);
 const fmtN = (v) => Number(v).toLocaleString('en-US');
 
 // ================= ฉาก =================
+// แสง/วัสดุแบบ PBR: HDRI โกดังจริง (Poly Haven, CC0) เป็นแสงรอบทิศ + เงาสะท้อน, ไฟนีออนเพดาน (RectAreaLight),
+// พื้นคอนกรีต (Poly Haven, CC0), สแตนเลสลายขนแมว, อะคริลิกใส, แสงเรือง (bloom) ที่ไฟสัญญาณ/หลอดไฟ, เงาตามซอก (GTAO)
 const stage = $('l3Stage'), canvas = $('l3Canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
 const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+RectAreaLightUniformsLib.init();
 
 const labelRenderer = new CSS2DRenderer();
 labelRenderer.domElement.style.position = 'absolute';
@@ -62,10 +71,23 @@ $('l3Labels').appendChild(labelRenderer.domElement);
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // ใช้ชั่วคราวจนกว่า HDRI จะโหลดเสร็จ
+scene.environmentIntensity = 0.7;
+let hdrBg = null;
+/** HDRI โกดัง: แสงรอบทิศ + เงาสะท้อนบนโลหะ/อะคริลิก + ฉากหลัง */
+async function loadEnvironment() {
+  try {
+    const hdr = await new RGBELoader().loadAsync('assets/textures/warehouse_1k.hdr');
+    hdr.mapping = THREE.EquirectangularReflectionMapping;
+    scene.environment = pmrem.fromEquirectangular(hdr).texture;
+    hdrBg = hdr;
+    applyTheme();
+  } catch (err) {
+    console.error('โหลด HDRI ไม่ได้ — ใช้แสงสำรอง:', err);
+  }
+}
 
-const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.05, 80);
+const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.05, 120);
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
@@ -73,14 +95,18 @@ controls.maxPolarAngle = Math.PI * 0.49;
 controls.minDistance = 0.8;
 controls.maxDistance = 14;
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a94a6, 0.9));
-const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-sun.position.set(-3, 7, 5);
+const hemi = new THREE.HemisphereLight(0xf2f6ff, 0x6e665c, 0.3);
+scene.add(hemi);
+// ไฟเพดานหลัก (โทนขาวอุ่นเล็กน้อย ~4,500 K) — ตัวเดียวที่ทำเงา
+const sun = new THREE.DirectionalLight(0xfff0dc, 1.7);
+sun.position.set(0.9, 9, 3.4);
+sun.target.position.set(0.3, 0, 0);
+scene.add(sun.target);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 4, bottom: -4, near: 1, far: 20 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, { left: -5.8, right: 5.8, top: 3.2, bottom: -3.2, near: 3, far: 15 });
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.015;
 scene.add(sun);
 
 // ---- ขนาด (หน่วยเมตร) ----
@@ -89,34 +115,90 @@ const SEGS = [[-3.9, -1.04], [-0.96, 0.96], [1.04, 4.3]]; // เข้า / ช�
 const X_SPAWN = -3.72, X_WEIGH = 0, X_REJECT = 2.35, X_END = 4.22;
 const GAP = 0.42;                                    // ระยะห่างระหว่างถุงตอนเครื่องเดินปกติ
 const BIN = { x: X_REJECT, z: BELT_W / 2 + 0.36, floor: 0.2, top: 0.6, w: 0.56, d: 0.46 };
+const CRATE = { x: 4.66, y: 0.5, w: 0.52, d: 0.4, h: 0.22 };   // ลังรับถุงที่ผ่าน (ปลายสายพาน)
+
+// ---- texture ที่สร้างเอง ----
+function canvasTex(w, h, draw, { srgb = false, repeat = 1 } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  t.anisotropy = MAX_ANISO;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/** สแตนเลสลายขนแมว: เส้นยาวแนวนอนความเรียบไม่เท่ากัน (ใช้เป็น roughnessMap) */
+const brushedRough = canvasTex(512, 512, (g, W, H) => {
+  g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 3200; i++) {
+    const y = Math.random() * H, x = Math.random() * W, len = 40 + Math.random() * 300, v = 95 + Math.random() * 90;
+    g.strokeStyle = `rgba(${v},${v},${v},${0.15 + Math.random() * 0.35})`; g.lineWidth = 0.5 + Math.random() * 1.4;
+    for (const off of [0, -W]) { g.beginPath(); g.moveTo(x + off, y); g.lineTo(x + off + len, y + (Math.random() - 0.5)); g.stroke(); }
+  }
+});
+/** รอยยับของถุง (bumpMap) */
+const crinkle = canvasTex(256, 256, (g, W, H) => {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+  g.filter = 'blur(1.4px)';
+  for (let i = 0; i < 70; i++) {
+    let x = Math.random() * W, y = Math.random() * H, a = Math.random() * Math.PI;
+    const v = Math.random() < 0.5 ? 60 : 200;
+    g.strokeStyle = `rgba(${v},${v},${v},${0.25 + Math.random() * 0.35})`; g.lineWidth = 1 + Math.random() * 2.5;
+    g.beginPath(); g.moveTo(x, y);
+    for (let k = 0; k < 4; k++) { a += (Math.random() - 0.5) * 1.2; x += Math.cos(a) * 22; y += Math.sin(a) * 22; g.lineTo(x, y); }
+    g.stroke();
+  }
+});
+/** กล่องกระดาษลูกฟูก */
+const cartonTex = canvasTex(512, 384, (g, W, H) => {
+  g.fillStyle = '#b8925f'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 2500; i++) { const v = Math.random() * 30 - 15; g.fillStyle = `rgba(${120 + v},${90 + v},${50 + v},.18)`; g.fillRect(Math.random() * W, Math.random() * H, 2, 1); }
+  g.fillStyle = 'rgba(205,180,140,.75)'; g.fillRect(0, H / 2 - 26, W, 52);                  // เทปกาว
+  g.fillStyle = '#3b2c1a'; g.font = '700 44px sans-serif'; g.textAlign = 'center';
+  g.fillText('PET FOOD · POUCH', W / 2, 110); g.font = '600 30px sans-serif'; g.fillText('48 x 80 g', W / 2, 300);
+  g.strokeStyle = '#3b2c1a'; g.lineWidth = 5; g.strokeRect(24, 24, W - 48, H - 48);
+}, { srgb: true });
+
+const texLoader = new THREE.TextureLoader();
+const FLOOR = 80, TILE = 2.4;   // พื้น 80 ม. / ลาย texture 1 รอบ = 2.4 ม.
+function polyTex(file, srgb, rep) {
+  const t = texLoader.load(`assets/textures/${file}`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = MAX_ANISO;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 // ---- วัสดุ ----
 const M = {
-  steel: new THREE.MeshStandardMaterial({ color: 0xc8d0da, metalness: 0.85, roughness: 0.3 }),
-  steelDark: new THREE.MeshStandardMaterial({ color: 0x8b96a6, metalness: 0.8, roughness: 0.42 }),
-  roller: new THREE.MeshStandardMaterial({ color: 0xaab4c2, metalness: 0.9, roughness: 0.25 }),
-  frameBlue: new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.2, roughness: 0.45 }),
-  black: new THREE.MeshStandardMaterial({ color: 0x1b212b, metalness: 0.2, roughness: 0.7 }),
-  acrylic: new THREE.MeshPhysicalMaterial({ color: 0xe6eeff, metalness: 0, roughness: 0.06, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }),
-  red: new THREE.MeshStandardMaterial({ color: 0xd23a31, metalness: 0.15, roughness: 0.55 }),
-  rubber: new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.95 }),
-  yellow: new THREE.MeshStandardMaterial({ color: 0xf2b705, roughness: 0.6 }),
+  steel: new THREE.MeshPhysicalMaterial({ color: 0xc9cfd6, metalness: 1, roughness: 0.75, roughnessMap: brushedRough, envMapIntensity: 0.55 }),
+  steelDark: new THREE.MeshPhysicalMaterial({ color: 0xb3bbc5, metalness: 1, roughness: 0.8, roughnessMap: brushedRough, envMapIntensity: 0.55 }),
+  roller: new THREE.MeshStandardMaterial({ color: 0xcfd5dc, metalness: 1, roughness: 0.22, envMapIntensity: 0.6 }),
+  frameBlue: new THREE.MeshPhysicalMaterial({ color: 0x1f4fd1, metalness: 0.1, roughness: 0.38, clearcoat: 0.6, clearcoatRoughness: 0.22 }),
+  black: new THREE.MeshStandardMaterial({ color: 0x15191f, metalness: 0.1, roughness: 0.5 }),
+  acrylicHQ: new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness: 0.04, transmission: 1, thickness: 0.006, ior: 1.49, side: THREE.DoubleSide, envMapIntensity: 0.6 }),
+  acrylicLQ: new THREE.MeshPhysicalMaterial({ color: 0xe8f0ff, metalness: 0, roughness: 0.04, clearcoat: 1, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false }),
+  red: new THREE.MeshPhysicalMaterial({ color: 0xd3302a, metalness: 0, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3 }),
+  rubber: new THREE.MeshStandardMaterial({ color: 0x2f343b, roughness: 0.85 }),
+  yellow: new THREE.MeshStandardMaterial({ color: 0xf0b400, roughness: 0.48 }),
+  fixture: new THREE.MeshStandardMaterial({ color: 0xe9edf2, metalness: 0.4, roughness: 0.45 }),
+  tube: new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 0.97).multiplyScalar(8) }),
+  cable: new THREE.MeshStandardMaterial({ color: 0x23272d, roughness: 0.6 }),
+  crate: new THREE.MeshPhysicalMaterial({ color: 0x1f5fd6, roughness: 0.5, clearcoat: 0.2 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.85 }),
+  carton: new THREE.MeshStandardMaterial({ map: cartonTex, roughness: 0.92 }),
 };
 
-/** ลายสายพาน (ร่องขวาง) — เลื่อน offset ตามความเร็วสายพานทุกเฟรม */
+/** สายพาน PU สีขาว (เกรดอาหาร): ลายผ้าละเอียด + รอยต่อ — เลื่อน offset ตามความเร็วสายพานทุกเฟรม */
 function beltTexture() {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
-  const g = c.getContext('2d');
-  g.fillStyle = '#2b313c'; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#3b4352'; g.fillRect(0, 0, 10, 64);
-  g.fillStyle = '#232831'; g.fillRect(10, 0, 3, 64);
-  const tx = new THREE.CanvasTexture(c);
-  tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-  tx.colorSpace = THREE.SRGBColorSpace;
-  tx.anisotropy = MAX_ANISO;
-  return tx;
+  return canvasTex(512, 128, (g, W, H) => {
+    g.fillStyle = '#e7ecee'; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 5000; i++) { const v = 205 + Math.random() * 40; g.fillStyle = `rgba(${v},${v + 3},${v + 5},.55)`; g.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 3, 1); }
+    for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(150,160,170,${0.05 + Math.random() * 0.08})`; g.fillRect(0, Math.random() * H, W, 1 + Math.random() * 3); }  // รอยสึกตามแนววิ่ง
+    g.fillStyle = 'rgba(120,135,150,.3)'; g.fillRect(0, 0, 2, H);                                    // รอยต่อสายพาน
+    g.fillStyle = 'rgba(90,105,120,.25)'; g.fillRect(W * 0.55, H * 0.3, 10, 3);                        // คราบเล็ก ๆ ให้เห็นว่าเลื่อน
+  }, { srgb: true });
 }
-const RIB = 0.09; // ระยะร่องสายพาน (ม.)
+const RIB = 0.5; // ความยาวลายสายพาน 1 รอบ (ม.)
 const beltTextures = [];
 
 function box(w, h, d, mat, x, y, z, parent, shadow = true) {
@@ -138,7 +220,7 @@ function conveyor(x0, x1, frameMat, legs = true) {
   const len = x1 - x0, cx = (x0 + x1) / 2;
   const tex = beltTexture(); tex.repeat.set(len / RIB, 1);
   beltTextures.push(tex);
-  const beltMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0 });
+  const beltMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0 });
   box(len, 0.012, BELT_W, beltMat, cx, BELT_Y - 0.006, 0).castShadow = false;
   box(len - 0.04, 0.05, BELT_W - 0.02, M.rubber, cx, BELT_Y - 0.04, 0);
   for (const x of [x0 + 0.02, x1 - 0.02]) {
@@ -157,15 +239,43 @@ function conveyor(x0, x1, frameMat, legs = true) {
   box(len - 0.24, 0.035, 0.035, M.steel, cx, 0.22, -(BELT_W / 2 - 0.02));
 }
 
-// ---- พื้นโรงงาน ----
-const floorMat = new THREE.MeshStandardMaterial({ color: 0xdfe5ee, roughness: 0.85, metalness: 0 });
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), floorMat);
+// ---- พื้นโรงงาน: คอนกรีตขัด (Poly Haven, CC0) + พื้นอีพ็อกซีใต้ไลน์ + เส้นเหลืองทางเดิน ----
+const floorMat = new THREE.MeshStandardMaterial({
+  map: polyTex('concrete_diff.jpg', true, FLOOR / TILE), normalMap: polyTex('concrete_nor_gl.jpg', false, FLOOR / TILE),
+  roughnessMap: polyTex('concrete_rough.jpg', false, FLOOR / TILE), roughness: 0.95, metalness: 0,
+});
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(FLOOR, FLOOR), floorMat);
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
-const zoneMat = new THREE.MeshStandardMaterial({ color: 0xcfd8e4, roughness: 0.8 });
+const zoneMat = new THREE.MeshPhysicalMaterial({ color: 0x8fa59c, roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.18,
+  normalMap: polyTex('concrete_nor_gl.jpg', false, 10.2 / TILE), normalScale: new THREE.Vector2(0.35, 0.35) });
 const zonePlane = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 2.6), zoneMat);
-zonePlane.rotation.x = -Math.PI / 2; zonePlane.position.set(0.25, 0.001, 0.15); zonePlane.receiveShadow = true; scene.add(zonePlane);
-for (const z of [-1.15, 1.45]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 0.07), M.yellow); s.rotation.x = -Math.PI / 2; s.position.set(0.25, 0.002, z); scene.add(s); }
-for (const x of [-4.85, 5.35]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 2.67), M.yellow); s.rotation.x = -Math.PI / 2; s.position.set(x, 0.002, 0.15); scene.add(s); }
+zonePlane.rotation.x = -Math.PI / 2; zonePlane.position.set(0.25, 0.002, 0.15); zonePlane.receiveShadow = true; scene.add(zonePlane);
+for (const z of [-1.15, 1.45]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(10.2, 0.08), M.yellow); s.rotation.x = -Math.PI / 2; s.position.set(0.25, 0.003, z); s.receiveShadow = true; scene.add(s); }
+for (const x of [-4.85, 5.35]) { const s = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 2.68), M.yellow); s.rotation.x = -Math.PI / 2; s.position.set(x, 0.003, 0.15); s.receiveShadow = true; scene.add(s); }
+
+// ---- โคมไฟนีออนเพดาน (แสงนุ่มแบบโรงงาน + เงาสะท้อนเป็นแถบบนสแตนเลส) ----
+const tubeLights = [];
+for (const x of [-2.4, 0.1, 2.6]) {
+  const ra = new THREE.RectAreaLight(0xf3f7ff, 5, 2.0, 0.2);
+  ra.position.set(x, 3.38, 0.15); ra.lookAt(x, 0, 0.15); scene.add(ra); tubeLights.push(ra);
+  box(2.12, 0.05, 0.3, M.fixture, x, 3.45, 0.15, null, false);
+  const tube = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.03, 0.2), M.tube); tube.position.set(x, 3.41, 0.15); scene.add(tube);
+  for (const d of [-0.9, 0.9]) cyl(0.004, 3, M.cable, null, 6).position.set(x + d, 4.97, 0.15);
+}
+
+// ---- ของประกอบฉาก: พาเลทกล่องสินค้า ----
+function pallet(x, z, rows) {
+  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  for (const dz of [-0.45, 0, 0.45]) box(1.2, 0.1, 0.1, M.wood, 0, 0.05, dz, g);
+  for (let i = 0; i < 7; i++) box(0.14, 0.022, 1.0, M.wood, -0.53 + i * 0.177, 0.111, 0, g);
+  for (let r = 0; r < rows; r++) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    const b = box(0.38, 0.3, 0.31, M.carton, -0.39 + i * 0.39, 0.274 + r * 0.302, -0.32 + j * 0.32, g);
+    b.rotation.y = (Math.random() - 0.5) * 0.03;
+  }
+  return g;
+}
+pallet(4.85, -2.05, 3).rotation.y = 0.08;
+pallet(-4.4, -2.1, 2).rotation.y = -0.05;
 
 // ---- สายพาน 3 ช่วง ----
 conveyor(SEGS[0][0], SEGS[0][1], M.steelDark);
@@ -183,13 +293,14 @@ box(1.7, 0.4, 0.008, M.steelDark, 0, 0.36, 0.302, null, false);           // ฝ
 box(0.14, 0.03, 0.01, M.black, 0.6, 0.48, 0.308, null, false);             // มือจับ
 box(0.14, 0.03, 0.01, M.black, -0.6, 0.48, 0.308, null, false);
 const hood = new THREE.Group(); scene.add(hood);
-box(1.84, 0.32, 0.6, M.acrylic, 0, BELT_Y + 0.17, 0, hood, false).castShadow = false;
+const hoodPanel = box(1.84, 0.32, 0.6, M.acrylicHQ, 0, BELT_Y + 0.17, 0, hood, false);
+hoodPanel.castShadow = false; hoodPanel.receiveShadow = false;
 for (const [x, z] of [[-0.92, -0.3], [0.92, -0.3], [-0.92, 0.3], [0.92, 0.3]]) box(0.025, 0.34, 0.025, M.steel, x, BELT_Y + 0.17, z, hood);
 for (const z of [-0.3, 0.3]) box(1.86, 0.025, 0.025, M.steel, 0, BELT_Y + 0.335, z, hood);
 for (const x of [-0.92, 0.92]) box(0.025, 0.025, 0.62, M.steel, x, BELT_Y + 0.335, 0, hood);
 // เซนเซอร์ตาแมว (photo eye) ตรงทางเข้า
 for (const s of [-1, 1]) box(0.04, 0.06, 0.04, M.black, -0.9, BELT_Y + 0.04, s * (BELT_W / 2 + 0.04));
-const beamMat = new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.55 });
+const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b30).multiplyScalar(14), transparent: true, opacity: 0.55 });
 const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, BELT_W + 0.06, 6), beamMat);
 beam.rotation.x = Math.PI / 2; beam.position.set(-0.9, BELT_Y + 0.04, 0); scene.add(beam);
 
@@ -201,7 +312,7 @@ const scrHousing = box(0.52, 0.36, 0.06, M.black, 0, 1.52, 0, hmi);
 scrHousing.rotation.x = -0.12;
 const scrCanvas = document.createElement('canvas'); scrCanvas.width = 1024; scrCanvas.height = 688;
 const scrTex = new THREE.CanvasTexture(scrCanvas); scrTex.colorSpace = THREE.SRGBColorSpace; scrTex.anisotropy = MAX_ANISO;
-const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.322), new THREE.MeshBasicMaterial({ map: scrTex, toneMapped: false }));
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.322), new THREE.MeshBasicMaterial({ map: scrTex, color: new THREE.Color(1.6, 1.6, 1.6) }));   // จอสว่างพอหลัง tone mapping แต่ไม่ถึงขั้นเรือง
 screen.position.set(0, 0, 0.031); scrHousing.add(screen);
 hmi.rotation.y = 0.18;
 
@@ -211,7 +322,7 @@ cyl(0.012, 0.18, M.steel, tower).position.y = 0.09;
 const lampDefs = [['red', 0xff3b30], ['amber', 0xffb020], ['green', 0x22c55e]];
 const lamps = {};
 lampDefs.forEach(([k, col], i) => {
-  const mat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.05, roughness: 0.35, transparent: true, opacity: 0.92 });
+  const mat = new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.05, roughness: 0.25, clearcoat: 1, transparent: true, opacity: 0.94 });
   const l = cyl(0.036, 0.062, mat, tower); l.position.y = 0.33 - i * 0.066;
   mat.userData.base = new THREE.Color(col);
   lamps[k] = mat;
@@ -257,6 +368,16 @@ function drawBinLabel() {
   g.font = `700 64px ${fontFamily()}`; g.fillText('REJECT', 256, 62);
   g.font = `600 34px ${fontFamily()}`; g.fillText(T_('ถังคัดออก'), 256, 118);
   binLabelTex.needsUpdate = true;
+}
+// ลังพลาสติกรับถุงที่ผ่าน ตั้งบนโต๊ะสแตนเลสที่ปลายสายพาน
+{
+  const t = new THREE.Group(); t.position.set(CRATE.x, 0, 0); scene.add(t);
+  box(0.62, 0.03, 0.56, M.steel, 0, CRATE.y - 0.015, 0, t);
+  for (const [dx, dz] of [[-0.28, -0.25], [0.28, -0.25], [-0.28, 0.25], [0.28, 0.25]]) box(0.035, CRATE.y - 0.03, 0.035, M.steel, dx, (CRATE.y - 0.03) / 2, dz, t);
+  box(0.52, 0.02, 0.48, M.steel, 0, 0.16, 0, t);
+  const c = new THREE.Group(); c.position.set(0, CRATE.y, 0); t.add(c);
+  box(CRATE.w, 0.015, CRATE.d, M.crate, 0, 0.008, 0, c);
+  for (const s of [-1, 1]) { box(CRATE.w, CRATE.h, 0.015, M.crate, 0, CRATE.h / 2, s * CRATE.d / 2, c); box(0.015, CRATE.h, CRATE.d, M.crate, s * CRATE.w / 2, CRATE.h / 2, 0, c); }
 }
 // รางลาดจากขอบสายพานลงถัง
 const chute = box(0.34, 0.012, 0.3, M.steel, X_REJECT, BELT_Y - 0.08, BELT_W / 2 + 0.14);
@@ -316,11 +437,11 @@ function labelMaterial(name) {
   g.fillText('AutoWeight', 48, 30);
   const tx = new THREE.CanvasTexture(c);
   tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = MAX_ANISO; tx.flipY = false;
-  const mat = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.38, metalness: 0.15 });
+  const mat = new THREE.MeshPhysicalMaterial({ map: tx, roughness: 0.34, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.14, bumpMap: crinkle, bumpScale: 2 });
   labelMats.set(key, mat);
   return mat;
 }
-const foilMat = new THREE.MeshStandardMaterial({ color: 0xd9dee6, roughness: 0.3, metalness: 0.55 });
+const foilMat = new THREE.MeshPhysicalMaterial({ color: 0xd9dee6, roughness: 0.24, metalness: 0.85, clearcoat: 0.6, bumpMap: crinkle, bumpScale: 2 });
 
 // ไฟล์ .glb (ถ้ามี) — แทนถุงแบบจำลอง
 let glbPouch = null;
@@ -619,7 +740,7 @@ function setLamps() {
   for (const k of ['red', 'amber', 'green']) {
     const m = lamps[k], lit = k === on;               // ดวงที่ดับให้สีหม่น จะได้เห็นชัดว่าดวงไหนติด
     m.color.copy(m.userData.base).multiplyScalar(lit ? 1 : 0.22);
-    m.emissiveIntensity = lit ? 2.4 : 0;
+    m.emissiveIntensity = lit ? 14 : 0;   // สว่างเกินขาว = เรืองแสง (bloom)
   }
 }
 
@@ -655,7 +776,7 @@ function startPush(p) {
   p.state = 'push'; p.t0 = clock.elapsedTime; pushT = clock.elapsedTime;
 }
 /** ส่งถุงลงถัง (ถ้า instant = วางทันทีตอนเปิดหน้า) */
-const binned = [];
+const binned = [], crated = [];
 function dropInBin(p, instant) {
   const i = binned.length;
   const to = new THREE.Vector3(BIN.x + (Math.random() - 0.5) * 0.24, BIN.floor + 0.012 * Math.min(i, 8), BIN.z + (Math.random() - 0.5) * 0.18);
@@ -697,11 +818,17 @@ function tick() {
     } else if (p.state === 'bin') {
       if (p.tag && now - p.binAt > 3) { p.tag.element.remove(); p.tag.removeFromParent(); p.tag = null; }
     } else if (p.state === 'drop') {
-      const k = (now - p.t0) / 0.6;
-      p.x += dx; p.g.position.x = p.x;
-      p.g.position.y = BELT_Y - 2.2 * k * k;
-      p.g.rotation.z = -k * 1.2;
-      if (k >= 1 || p.g.position.y < 0.05) removePouch(p);
+      if (!p.to) { p.from = p.g.position.clone(); p.to = new THREE.Vector3(CRATE.x + (Math.random() - 0.5) * 0.22, CRATE.y + 0.02 + 0.014 * Math.min(crated.length, 6), (Math.random() - 0.5) * 0.18); p.rot = (Math.random() - 0.5) * 1.2; }
+      const k = Math.min(1, (now - p.t0) / 0.45);
+      p.g.position.x = THREE.MathUtils.lerp(p.from.x, p.to.x, k);
+      p.g.position.z = THREE.MathUtils.lerp(p.from.z, p.to.z, k);
+      p.g.position.y = THREE.MathUtils.lerp(p.from.y, p.to.y, k * k);
+      p.g.rotation.z = -Math.sin(k * Math.PI) * 0.6; p.g.rotation.y = p.rot * k;
+      if (k >= 1) {
+        p.state = 'crate'; p.g.rotation.z = 0;
+        if (p.tag) { p.tag.element.remove(); p.tag.removeFromParent(); p.tag = null; }
+        crated.push(p); while (crated.length > 8) removePouch(crated.shift());
+      }
     }
   }
   // แขนผลัก: ยื่นออก 0.2 วิ แล้วหดกลับ 0.35 วิ
@@ -714,8 +841,9 @@ function tick() {
   beamMat.opacity = 0.35 + 0.25 * Math.abs(Math.sin(now * 3));
   if (camAnim) stepCamera(now);
   controls.update();
-  renderer.render(scene, camera);
+  if (composer && qLevel >= 2) composer.render(); else renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
+  trackFps();
   requestAnimationFrame(tick);
 }
 
@@ -750,24 +878,83 @@ document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('clic
 }));
 controls.addEventListener('start', () => { camAnim = null; });
 
+// ================= คุณภาพภาพ (ปรับเองตาม fps — PC หน้างานบางเครื่องไม่มีการ์ดจอ) =================
+// 3 = สูง (เงาตามซอก GTAO + แสงเรือง + อะคริลิกใส + ความละเอียดสูงสุด 2x)
+// 2 = กลาง (แสงเรือง + อะคริลิกใส, ความละเอียด ≤ 1.5x) · 1 = ต่ำ (เงาอย่างเดียว) · 0 = ต่ำสุด (ไม่มีเงา, ความละเอียด 0.75x)
+const Q_NAMES = ['ต่ำสุด', 'ต่ำ', 'กลาง', 'สูง'];
+let qMode = (() => {
+  const u = new URLSearchParams(location.search).get('q');
+  if (u != null && /^(auto|[0-3])$/.test(u)) return u;
+  try { const v = localStorage.getItem('l3-quality'); return /^(auto|[0-3])$/.test(v || '') ? v : 'auto'; } catch (e) { return 'auto'; }
+})();
+let qLevel = qMode === 'auto' ? 2 : Number(qMode);
+let composer = null, bloomPass = null, gtaoPass = null, qLocked = false;
+function buildComposer() {
+  const w = Math.max(2, stage.clientWidth), h = Math.max(2, stage.clientHeight);
+  composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 }));
+  composer.addPass(new RenderPass(scene, camera));
+  gtaoPass = new GTAOPass(scene, camera, w, h);
+  gtaoPass.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.4, thickness: 1, scale: 1 });
+  gtaoPass.blendIntensity = 0.85;
+  composer.addPass(gtaoPass);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.4, 0.45, 3);   // threshold สูง = เรืองเฉพาะหลอดไฟ/ไฟสัญญาณ ไม่ใช่เงาสะท้อนบนสแตนเลส
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
+function applyQuality(level) {
+  const shadowsChanged = (level >= 1) !== renderer.shadowMap.enabled;
+  qLevel = level;
+  renderer.shadowMap.enabled = level >= 1;
+  hoodPanel.material = level >= 2 ? M.acrylicHQ : M.acrylicLQ;
+  if (gtaoPass) gtaoPass.enabled = level >= 3;
+  if (bloomPass) bloomPass.enabled = level >= 2;
+  if (shadowsChanged) scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+  resize();
+  $('l3QNow').textContent = qMode === 'auto' ? `ตอนนี้: ${Q_NAMES[level]}` : '';
+}
+let fpsFrames = 0, fpsT0 = performance.now(), fastWins = 0;
+function trackFps() {
+  fpsFrames++;
+  const now = performance.now();
+  if (now - fpsT0 < 2000) return;
+  const fps = fpsFrames * 1000 / (now - fpsT0);
+  fpsFrames = 0; fpsT0 = now;
+  $('l3Fps').textContent = `${fps.toFixed(0)} fps`;
+  if (qMode !== 'auto' || document.hidden) return;
+  if (fps < 24 && qLevel > 0) { applyQuality(qLevel - 1); qLocked = true; fastWins = 0; }     // ช้า → ลดทีละขั้น แล้วไม่ขยับขึ้นอีก
+  else if (fps > 55 && qLevel < 3 && !qLocked) { if (++fastWins >= 3) { applyQuality(qLevel + 1); qLocked = true; } }
+}
+$('l3Quality').value = qMode;
+$('l3Quality').addEventListener('change', (e) => {
+  qMode = e.target.value; qLocked = false; fastWins = 0;
+  try { localStorage.setItem('l3-quality', qMode); } catch (err) { /* จำได้เฉพาะรอบนี้ */ }
+  applyQuality(qMode === 'auto' ? 2 : Number(qMode));
+});
+
 // ================= ขนาดจอ / ธีม =================
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const dpr = window.devicePixelRatio || 1;
+  renderer.setPixelRatio([0.75, 1, Math.min(dpr, 1.5), Math.min(dpr, 2)][qLevel]);
   renderer.setSize(w, h, false);
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
   labelRenderer.setSize(w, h);
   camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
+/** โหมดสว่าง = กะกลางวัน, โหมดมืด = กะกลางคืน (ไฟโกดังหรี่ เหลือไฟนีออนเหนือไลน์) */
 function applyTheme() {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const bg = new THREE.Color(dark ? 0x0c1320 : 0xeef2f7);
-  scene.background = bg;
-  scene.fog = new THREE.Fog(bg, 11, 26);
-  floorMat.color.set(dark ? 0x141d2c : 0xdfe5ee);
-  zoneMat.color.set(dark ? 0x1a2638 : 0xcfd8e4);
-  scene.environmentIntensity = dark ? 0.4 : 0.55;
+  scene.background = hdrBg || new THREE.Color(dark ? 0x0c1320 : 0xd9dde2);
+  scene.backgroundBlurriness = 0.06;
+  scene.backgroundIntensity = dark ? 0.22 : 0.95;
+  scene.environmentIntensity = dark ? 0.35 : 0.95;
+  scene.fog = null;
+  renderer.toneMappingExposure = dark ? 0.9 : 1.0;
+  sun.intensity = dark ? 0.7 : 1.7;
+  hemi.intensity = dark ? 0.12 : 0.3;
+  for (const l of tubeLights) l.intensity = dark ? 7 : 5;
 }
 window.addEventListener('themechange', applyTheme);
 
@@ -783,7 +970,9 @@ $('l3SfLoad').addEventListener('click', () => {
 
 // ================= เริ่ม =================
 async function start() {
+  buildComposer(); applyQuality(qLevel);
   applyTheme(); resize(); goView('overview', true);
+  loadEnvironment();
   drawBinLabel(); drawScreen(); paintHud();
   requestAnimationFrame(tick);
   await Promise.all([loadScales(), loadZone(), tryLoadPouchGlb()]);
@@ -798,4 +987,4 @@ async function start() {
 }
 start();
 // ให้สคริปต์ทดสอบเรียกดูสถานะได้
-window.__l3 = { pouches, queue, machine, SPEC, get beltV() { return beltV; }, goView };
+window.__l3 = { pouches, queue, machine, SPEC, get beltV() { return beltV; }, get quality() { return qLevel; }, goView };

@@ -1,0 +1,11 @@
+Textures / HDRI ในโฟลเดอร์นี้ (ใช้ในหน้า line3d.html)
+
+concrete_diff.jpg, concrete_nor_gl.jpg, concrete_rough.jpg
+  "Concrete Floor Worn 001" — Poly Haven — https://polyhaven.com/a/concrete_floor_worn_001
+  ไฟล์ 1k ที่บีบอัด JPEG ใหม่
+
+warehouse_1k.hdr
+  "Empty Warehouse 01" — Poly Haven — https://polyhaven.com/a/empty_warehouse_01
+
+สัญญาอนุญาต: CC0 1.0 (public domain) — ใช้เชิงพาณิชย์ได้ ไม่ต้องใส่เครดิต
+https://polyhaven.com/license

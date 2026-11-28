@@ -72,6 +72,10 @@
   .l3-sf-frame iframe{position:absolute; inset:0; width:100%; height:100%; border:0;}
   .l3-credit{font-size:11.5px; color:var(--ink-3); padding:7px 10px; line-height:1.5;}
   .l3-credit a{color:var(--blue-600); font-weight:600; text-decoration:none;}
+  .l3-q{display:flex; flex-direction:column; gap:6px;}
+  .l3-q select{width:100%; height:36px; font-size:13px;}
+  .l3-q small{font-size:11.5px; color:var(--ink-3);}
+  .l3-help a{color:var(--blue-600); font-weight:600; text-decoration:none;}
   .l3-help{font-size:12px; color:var(--ink-2); line-height:1.55; margin:0; padding-left:18px;}
   .l3-help li{margin-bottom:3px;}
 
@@ -162,11 +166,26 @@
     </section>
 
     <section class="l3-sec">
+      <h2><svg class="i"><use href="assets/icons.svg#gauge"></use></svg>คุณภาพภาพ</h2>
+      <div class="l3-q">
+        <select id="l3Quality" aria-label="คุณภาพภาพ">
+          <option value="auto">อัตโนมัติ (ตามความแรงของเครื่อง)</option>
+          <option value="3">สูง — เงาตามซอก + แสงเรือง</option>
+          <option value="2">กลาง — แสงเรือง</option>
+          <option value="1">ต่ำ — เงาอย่างเดียว</option>
+          <option value="0">ต่ำสุด — สำหรับเครื่องช้า</option>
+        </select>
+        <small><span id="l3QNow"></span> <span id="l3Fps"></span></small>
+      </div>
+    </section>
+
+    <section class="l3-sec">
       <h2><svg class="i"><use href="assets/icons.svg#info"></use></svg>เกี่ยวกับภาพนี้</h2>
       <ul class="l3-help">
         <li>ถุงวิ่งจากสายพานเข้า → สายพานชั่ง (จอแสดงน้ำหนัก) → สายพานออก</li>
         <li>ถุงที่หลุดสเปกจะถูกแขนผลักลงถังคัดออกสีแดง</li>
         <li>ไฟสัญญาณบนเครื่อง: เขียว = ปกติ · เหลือง = ใกล้ขอบ · แดง = คัดออก</li>
+        <li>พื้นคอนกรีตและแสงโกดัง: <a href="https://polyhaven.com" target="_blank" rel="nofollow noopener">Poly Haven</a> (CC0)</li>
         <li id="l3PouchCredit">ถุงในฉากเป็นแบบจำลองอย่างง่าย — วางไฟล์ <code>assets/models/pouch.glb</code> แล้วระบบจะใช้แทนอัตโนมัติ</li>
       </ul>
     </section>
