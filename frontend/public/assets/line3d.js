@@ -70,6 +70,8 @@ labelRenderer.domElement.style.inset = '0';
 $('l3Labels').appendChild(labelRenderer.domElement);
 
 const scene = new THREE.Scene();
+// เครื่องจักรแบบสร้างด้วยโค้ด (สำรอง) — ถูกแทนด้วย assets/models/line.glb ที่ปั้นใน Blender เมื่อโหลดสำเร็จ
+const procRoot = new THREE.Group(); procRoot.name = 'procedural'; scene.add(procRoot);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // ใช้ชั่วคราวจนกว่า HDRI จะโหลดเสร็จ
 scene.environmentIntensity = 0.7;
@@ -205,13 +207,13 @@ function box(w, h, d, mat, x, y, z, parent, shadow = true) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   m.castShadow = shadow; m.receiveShadow = true;
-  (parent || scene).add(m);
+  (parent || procRoot).add(m);
   return m;
 }
 function cyl(r, h, mat, parent, seg = 24) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
   m.castShadow = true; m.receiveShadow = true;
-  (parent || scene).add(m);
+  (parent || procRoot).add(m);
   return m;
 }
 
@@ -259,13 +261,13 @@ for (const x of [-2.4, 0.1, 2.6]) {
   const ra = new THREE.RectAreaLight(0xf3f7ff, 5, 2.0, 0.2);
   ra.position.set(x, 3.38, 0.15); ra.lookAt(x, 0, 0.15); scene.add(ra); tubeLights.push(ra);
   box(2.12, 0.05, 0.3, M.fixture, x, 3.45, 0.15, null, false);
-  const tube = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.03, 0.2), M.tube); tube.position.set(x, 3.41, 0.15); scene.add(tube);
+  const tube = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.03, 0.2), M.tube); tube.position.set(x, 3.41, 0.15); procRoot.add(tube);
   for (const d of [-0.9, 0.9]) cyl(0.004, 3, M.cable, null, 6).position.set(x + d, 4.97, 0.15);
 }
 
 // ---- ของประกอบฉาก: พาเลทกล่องสินค้า ----
 function pallet(x, z, rows) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
+  const g = new THREE.Group(); g.position.set(x, 0, z); procRoot.add(g);
   for (const dz of [-0.45, 0, 0.45]) box(1.2, 0.1, 0.1, M.wood, 0, 0.05, dz, g);
   for (let i = 0; i < 7; i++) box(0.14, 0.022, 1.0, M.wood, -0.53 + i * 0.177, 0.111, 0, g);
   for (let r = 0; r < rows; r++) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
@@ -292,8 +294,8 @@ box(1.78, BELT_Y - 0.12, 0.6, M.steel, 0, (BELT_Y - 0.12) / 2, 0);
 box(1.7, 0.4, 0.008, M.steelDark, 0, 0.36, 0.302, null, false);           // ฝาตู้ด้านหน้า
 box(0.14, 0.03, 0.01, M.black, 0.6, 0.48, 0.308, null, false);             // มือจับ
 box(0.14, 0.03, 0.01, M.black, -0.6, 0.48, 0.308, null, false);
-const hood = new THREE.Group(); scene.add(hood);
-const hoodPanel = box(1.84, 0.32, 0.6, M.acrylicHQ, 0, BELT_Y + 0.17, 0, hood, false);
+const hood = new THREE.Group(); procRoot.add(hood);
+let hoodPanel = box(1.84, 0.32, 0.6, M.acrylicHQ, 0, BELT_Y + 0.17, 0, hood, false);
 hoodPanel.castShadow = false; hoodPanel.receiveShadow = false;
 for (const [x, z] of [[-0.92, -0.3], [0.92, -0.3], [-0.92, 0.3], [0.92, 0.3]]) box(0.025, 0.34, 0.025, M.steel, x, BELT_Y + 0.17, z, hood);
 for (const z of [-0.3, 0.3]) box(1.86, 0.025, 0.025, M.steel, 0, BELT_Y + 0.335, z, hood);
@@ -302,10 +304,10 @@ for (const x of [-0.92, 0.92]) box(0.025, 0.025, 0.62, M.steel, x, BELT_Y + 0.33
 for (const s of [-1, 1]) box(0.04, 0.06, 0.04, M.black, -0.9, BELT_Y + 0.04, s * (BELT_W / 2 + 0.04));
 const beamMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff3b30).multiplyScalar(14), transparent: true, opacity: 0.55 });
 const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, BELT_W + 0.06, 6), beamMat);
-beam.rotation.x = Math.PI / 2; beam.position.set(-0.9, BELT_Y + 0.04, 0); scene.add(beam);
+beam.rotation.x = Math.PI / 2; beam.position.set(-0.9, BELT_Y + 0.04, 0); procRoot.add(beam);
 
 // จอแสดงผล (HMI) บนเสา
-const hmi = new THREE.Group(); hmi.position.set(-0.45, 0, -0.42); scene.add(hmi);
+const hmi = new THREE.Group(); hmi.position.set(-0.45, 0, -0.42); procRoot.add(hmi);
 cyl(0.025, 1.4, M.steel, hmi).position.set(0, 0.7, 0);
 cyl(0.09, 0.02, M.steelDark, hmi).position.set(0, 0.01, 0);
 const scrHousing = box(0.52, 0.36, 0.06, M.black, 0, 1.52, 0, hmi);
@@ -317,7 +319,7 @@ screen.position.set(0, 0, 0.031); scrHousing.add(screen);
 hmi.rotation.y = 0.18;
 
 // ไฟสัญญาณ 3 สี บนฝาครอบ
-const tower = new THREE.Group(); tower.position.set(0.78, BELT_Y + 0.35, -0.24); scene.add(tower);
+const tower = new THREE.Group(); tower.position.set(0.78, BELT_Y + 0.35, -0.24); procRoot.add(tower);
 cyl(0.012, 0.18, M.steel, tower).position.y = 0.09;
 const lampDefs = [['red', 0xff3b30], ['amber', 0xffb020], ['green', 0x22c55e]];
 const lamps = {};
@@ -331,24 +333,25 @@ cyl(0.038, 0.012, M.black, tower).position.y = 0.37;
 cyl(0.038, 0.02, M.black, tower).position.y = 0.19;
 
 // ---- จุดคัดออก: แขนผลัก (กระบอกลม) + ถังคัดออก ----
-const pusher = new THREE.Group(); pusher.position.set(X_REJECT, BELT_Y + 0.05, 0); scene.add(pusher);
+const pusher = new THREE.Group(); pusher.position.set(X_REJECT, BELT_Y + 0.05, 0); procRoot.add(pusher);
 const PUSH_REST = -(BELT_W / 2 + 0.03), PUSH_OUT = BELT_W / 2 - 0.02;
 const cylBody = cyl(0.04, 0.3, M.steel, pusher); cylBody.rotation.x = Math.PI / 2; cylBody.position.z = -(BELT_W / 2 + 0.27);
 box(0.06, 0.08, 0.06, M.frameBlue, 0, 0, -(BELT_W / 2 + 0.44), pusher);
 const post = box(0.05, BELT_Y + 0.05, 0.05, M.steelDark, 0, -(BELT_Y + 0.05) / 2, -(BELT_W / 2 + 0.36), pusher);
 post.castShadow = true;
-const rod = cyl(0.012, 1, M.roller, pusher); rod.rotation.x = Math.PI / 2;
-const paddle = box(0.26, 0.09, 0.016, M.frameBlue, 0, 0, PUSH_REST, pusher);
+let rod = cyl(0.012, 1, M.roller, pusher); rod.rotation.x = Math.PI / 2;
+let paddle = box(0.26, 0.09, 0.016, M.frameBlue, 0, 0, PUSH_REST, pusher);
 let pushT = -1; // เวลาเริ่มผลัก (วินาที) — -1 = อยู่กับที่
 function placePusher(z) {
   paddle.position.z = z;
   const back = -(BELT_W / 2 + 0.12);
-  rod.scale.y = Math.max(0.01, z - back);
+  const len = Math.max(0.01, z - back);
+  if (rod.userData.alongZ) rod.scale.z = len; else rod.scale.y = len;   // แกนก้านสูบ: ของ Blender ยาวตามแกน z
   rod.position.z = (z + back) / 2;
 }
 placePusher(PUSH_REST);
 // ถังคัดออก (เปิดด้านบน)
-const bin = new THREE.Group(); bin.position.set(BIN.x, 0, BIN.z); scene.add(bin);
+const bin = new THREE.Group(); bin.position.set(BIN.x, 0, BIN.z); procRoot.add(bin);
 const binH = BIN.top;
 box(BIN.w, 0.02, BIN.d, M.red, 0, 0.17, 0, bin);
 box(BIN.w, binH - 0.16, 0.02, M.red, 0, (binH + 0.16) / 2, BIN.d / 2, bin);
@@ -371,7 +374,7 @@ function drawBinLabel() {
 }
 // ลังพลาสติกรับถุงที่ผ่าน ตั้งบนโต๊ะสแตนเลสที่ปลายสายพาน
 {
-  const t = new THREE.Group(); t.position.set(CRATE.x, 0, 0); scene.add(t);
+  const t = new THREE.Group(); t.position.set(CRATE.x, 0, 0); procRoot.add(t);
   box(0.62, 0.03, 0.56, M.steel, 0, CRATE.y - 0.015, 0, t);
   for (const [dx, dz] of [[-0.28, -0.25], [0.28, -0.25], [-0.28, 0.25], [0.28, 0.25]]) box(0.035, CRATE.y - 0.03, 0.035, M.steel, dx, (CRATE.y - 0.03) / 2, dz, t);
   box(0.52, 0.02, 0.48, M.steel, 0, 0.16, 0, t);
@@ -382,6 +385,66 @@ function drawBinLabel() {
 // รางลาดจากขอบสายพานลงถัง
 const chute = box(0.34, 0.012, 0.3, M.steel, X_REJECT, BELT_Y - 0.08, BELT_W / 2 + 0.14);
 chute.rotation.x = 0.55;
+
+// ================= โมเดลไลน์ที่ปั้นใน Blender (assets/models/line.glb) =================
+// ชิ้นที่มีชื่อ = ชิ้นที่หน้าเว็บขยับ/เปลี่ยนสี, ที่เหลือใช้วัสดุของหน้าเว็บตามชื่อวัสดุ (ยกเว้นไม้/ของจาก Poly Haven ที่มี texture ของตัวเอง)
+const GLB_MATS = {
+  Steel: M.steel, SteelDark: M.steelDark, Chrome: M.roller, PaintBlue: M.frameBlue, BlackPlastic: M.black,
+  Rubber: M.rubber, RedPlastic: M.red, YellowPaint: M.yellow,
+  PaintMotor: new THREE.MeshPhysicalMaterial({ color: 0x4f5d6e, roughness: 0.42, metalness: 0.2, clearcoat: 0.4, clearcoatRoughness: 0.3 }),
+  EStopRed: new THREE.MeshPhysicalMaterial({ color: 0xc8140f, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 }),
+  ButtonGreen: new THREE.MeshPhysicalMaterial({ color: 0x14a34a, roughness: 0.25, clearcoat: 1, emissive: 0x0d7a35, emissiveIntensity: 0.6 }),
+  Aluminum: new THREE.MeshPhysicalMaterial({ color: 0xd2d7dd, metalness: 1, roughness: 0.55, roughnessMap: brushedRough, envMapIntensity: 0.6 }),
+  WhitePlastic: new THREE.MeshPhysicalMaterial({ color: 0xeeeeea, roughness: 0.42, clearcoat: 0.2 }),
+  PillarPaint: new THREE.MeshStandardMaterial({ color: 0xc9ccd0, roughness: 0.82 }),
+};
+let lineModel = null;
+async function loadLineModel() {
+  try {
+    const gltf = await new GLTFLoader().loadAsync('assets/models/line.glb');
+    const root = gltf.scene, named = {};
+    root.traverse((o) => {
+      if (o.name) named[o.name] = o;
+      if (!o.isMesh) return;
+      o.castShadow = true; o.receiveShadow = true;
+      const rep = GLB_MATS[o.material && o.material.name];
+      if (rep) o.material = rep;
+      else if (o.material && o.material.isMeshStandardMaterial) o.material.envMapIntensity = 0.8;
+    });
+    // สายพาน: ลายเลื่อนตามความเร็ว (UV ของ Blender = ระยะทางตามวง / 0.5 ม.)
+    beltTextures.length = 0;
+    for (const nm of ['belt_in', 'belt_weigh', 'belt_out']) {
+      const b = named[nm]; if (!b) continue;
+      const tx = beltTexture(); tx.repeat.set(1, 1); beltTextures.push(tx);
+      b.material = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.55, side: THREE.DoubleSide });
+      b.castShadow = false;
+    }
+    if (named.pusher_rod && named.pusher_paddle) {
+      rod = named.pusher_rod; rod.userData.alongZ = true; paddle = named.pusher_paddle;
+      paddle.position.z = PUSH_REST; placePusher(PUSH_REST);
+    }
+    for (const [nm, k] of [['lamp_red', 'red'], ['lamp_amber', 'amber'], ['lamp_green', 'green']]) if (named[nm]) named[nm].material = lamps[k];
+    // texture ที่วาดเองบนชิ้นของ glTF: ใช้ UV แบบ glTF (ไม่กลับแนวตั้ง)
+    if (named.hmi_screen) { named.hmi_screen.material = screen.material; scrTex.flipY = false; scrTex.needsUpdate = true; named.hmi_screen.castShadow = false; }
+    if (named.bin_label) { named.bin_label.material = binLabel.material; binLabelTex.flipY = false; binLabelTex.needsUpdate = true; }
+    if (named.beam) { named.beam.material = beamMat; named.beam.castShadow = false; }
+    if (named.hood_glass) { hoodPanel = named.hood_glass; hoodPanel.castShadow = false; hoodPanel.receiveShadow = false; }
+    // โคมนีออนเพดาน (Poly Haven): ให้หน้าโคมสว่างเหมือนเปิดไฟอยู่
+    root.traverse((o) => {
+      if (o.isMesh && /fluorescent/i.test(o.name + (o.parent ? o.parent.name : '')) && o.material) {
+        o.material = o.material.clone(); o.material.emissive = new THREE.Color(0xffffff); o.material.emissiveMap = o.material.map; o.material.emissiveIntensity = 1.4;
+        o.castShadow = false;
+      }
+    });
+    Object.assign(CRATE, { x: 4.62, y: 0.5, w: 0.2, d: 0.4 });        // ลังพลาสติกของ Poly Haven (หมุนตามแนวขวาง)
+    scene.remove(procRoot);
+    scene.add(root); lineModel = root;
+    applyQuality(qLevel);
+    drawScreen(); drawBinLabel();
+  } catch (err) {
+    console.error('โหลด line.glb ไม่ได้ — ใช้เครื่องแบบสร้างด้วยโค้ดแทน:', err);
+  }
+}
 
 // ================= ถุง (pouch) =================
 const POUCH = { L: 0.2, W: 0.135, T: 0.036 };
@@ -441,6 +504,7 @@ function labelMaterial(name) {
   labelMats.set(key, mat);
   return mat;
 }
+const sealMat = new THREE.MeshPhysicalMaterial({ color: 0xe3e7ec, roughness: 0.3, metalness: 0.6, clearcoat: 0.8, bumpMap: crinkle, bumpScale: 1.2 });
 const foilMat = new THREE.MeshPhysicalMaterial({ color: 0xd9dee6, roughness: 0.24, metalness: 0.85, clearcoat: 0.6, bumpMap: crinkle, bumpScale: 2 });
 
 // ไฟล์ .glb (ถ้ามี) — แทนถุงแบบจำลอง
@@ -467,7 +531,7 @@ async function tryLoadPouchGlb() {
     root.position.sub(new THREE.Vector3(c.x / k, bb2.min.y / k, c.z / k));
     holder.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     glbPouch = holder;
-    $('l3PouchCredit').innerHTML = 'ถุงในฉาก: <a href="https://sketchfab.com/3d-models/sealed-food-pouch-1e639d03d97045f6a3b6ca1954e762bf" target="_blank" rel="nofollow noopener">Sealed Food Pouch</a> โดย firstprospect · CC BY 4.0';
+    $('l3PouchCredit').textContent = 'ถุง เครื่องชั่ง และสายพาน: โมเดลที่ปั้นใน Blender สำหรับหน้านี้';
   } catch (err) {
     console.error('โหลด pouch.glb ไม่ได้ — ใช้ถุงแบบจำลองแทน:', err);
   }
@@ -491,7 +555,16 @@ function makePouch(rec) {
   let mats = [];
   if (glbPouch) {
     const m = glbPouch.clone(true);
-    m.traverse((o) => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone(); mats.push(...(Array.isArray(o.material) ? o.material : [o.material])); } });
+    m.traverse((o) => {
+      if (!o.isMesh) return;
+      const nm = o.material && o.material.name;
+      if (nm === 'PouchLabel') o.material = labelMaterial(machine.program || '').clone();        // หน้าถุง = ฉลาก
+      else if (nm === 'PouchBack') o.material = foilMat.clone();                                  // หลังถุง = ฟอยล์
+      else if (nm === 'PouchSeal') o.material = sealMat.clone();                                  // ขอบซีล
+      else o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone();
+      o.castShadow = true; o.receiveShadow = true;
+      mats.push(...(Array.isArray(o.material) ? o.material : [o.material]));
+    });
     g.add(m);
   } else {
     if (!pouchGeo) pouchGeo = pouchGeometry();
@@ -521,10 +594,10 @@ function removePouch(p) {
 /** ระบายสีถุงตามโซนหลังชั่ง + ป้ายน้ำหนักลอยเหนือถุง */
 function tintPouch(p) {
   const col = new THREE.Color(ZC[p.rec.zone]);
-  const tint = col.clone().lerp(new THREE.Color(0xffffff), 0.22);
+  const tint = col.clone().lerp(new THREE.Color(0xffffff), 0.08);
   for (const m of new Set(p.mats)) {                     // ทั้งใบเปลี่ยนเป็นสีโซน (ลายฉลากยังเห็น)
     if (m.color) m.color.copy(tint);
-    if (m.emissive) { m.emissive.copy(col); m.emissiveIntensity = 0.14; }
+    if (m.emissive) { m.emissive.copy(col); m.emissiveIntensity = 0.08; }
   }
   p.glow.material.color.copy(col); p.glow.material.opacity = 0.85;
   const el = document.createElement('div');
@@ -975,6 +1048,7 @@ async function start() {
   loadEnvironment();
   drawBinLabel(); drawScreen(); paintHud();
   requestAnimationFrame(tick);
+  loadLineModel();
   await Promise.all([loadScales(), loadZone(), tryLoadPouchGlb()]);
   await refreshStatus();
   await loadInitial();
@@ -987,4 +1061,4 @@ async function start() {
 }
 start();
 // ให้สคริปต์ทดสอบเรียกดูสถานะได้
-window.__l3 = { pouches, queue, machine, SPEC, get beltV() { return beltV; }, get quality() { return qLevel; }, goView };
+window.__l3 = { pouches, queue, machine, SPEC, camera, controls, get beltV() { return beltV; }, get quality() { return qLevel; }, goView };
