@@ -94,7 +94,7 @@
   td.netlabel{ text-align:center; font-weight:700; background:var(--shade); white-space:normal; font-size:12.5px; }
   /* ส่วนการกระจายน้ำหนัก */
   tr.hist td{ height:16px; padding-top:0; padding-bottom:0; font-size:11.5px; }
-  tr.hist td.hscale{ text-align:right; font-weight:700; padding-right:6px; border-top-color:#dfe3f0; border-bottom-color:#dfe3f0; border-right:none; }
+  tr.hist td.hscale{ text-align:right; font-weight:700; padding-right:4px; padding-left:0; overflow:visible; text-overflow:clip; letter-spacing:-.2px; border-top-color:#dfe3f0; border-bottom-color:#dfe3f0; border-right:none; }
   tr.hist td.hn{ text-align:right; padding-right:5px; border-left:1px solid var(--navy); border-right:none; border-top:none; border-bottom:none; font-weight:700; }
   tr.hist td.hbar{ position:relative; border-left:none; border-right:1px solid var(--navy); border-top:none; border-bottom:none; padding:0 4px 0 2px; }
   /* แท่งทึบยาวตามจำนวน (จำนวนเป็นหลักพัน–หมื่น ขีดละ 1 ค่าแสดงไม่ได้) — ยาวสุด = ช่องที่มากที่สุดในแผ่น */
@@ -103,8 +103,12 @@
   tr.hist td.hbar .rt.mut{ color:var(--muted); font-weight:700; }
   tr.hist td.hside{ border-top:none; border-bottom:none; white-space:normal; vertical-align:top; }
   tr.hist td.hside.lbl{ border-top:1px solid var(--navy); border-bottom:1px solid var(--navy); vertical-align:middle; font-size:12px; }
-  tr.hist.ucl td.hn, tr.hist.ucl td.hbar, tr.hist.ucl td.hscale{ border-bottom:1.5px solid var(--red) !important; }
-  tr.hist.lcl td.hn, tr.hist.lcl td.hbar, tr.hist.lcl td.hscale{ border-bottom:1.5px solid var(--red) !important; }
+  /* เส้นแดง "อยู่ที่" ค่า UCL / LCL ของสเปก: วาดในแถวที่ครอบค่านั้น ตำแหน่งตามค่าจริง (--uy / --ly) ไม่ใช่เส้นขอบแถว */
+  tr.hist.ucl td.hn, tr.hist.ucl td.hbar{ background-image:linear-gradient(var(--red),var(--red)); background-repeat:no-repeat; background-size:100% 1.5px; background-position:0 var(--uy); }
+  tr.hist.lcl td.hn, tr.hist.lcl td.hbar{ background-image:linear-gradient(var(--red),var(--red)); background-repeat:no-repeat; background-size:100% 1.5px; background-position:0 var(--ly); }
+  tr.hist.ucl.lcl td.hn, tr.hist.ucl.lcl td.hbar{ background-image:linear-gradient(var(--red),var(--red)),linear-gradient(var(--red),var(--red)); background-size:100% 1.5px,100% 1.5px; background-position:0 var(--uy),0 var(--ly); }
+  tr.hist.ucl td.hscale, tr.hist.lcl td.hscale{ color:var(--red); }
+  tr.hist.ucl td.hbar .rt, tr.hist.lcl td.hbar .rt{ background:#fff; padding:0 2px; }   /* ป้ายตัวเลขที่ตกบนเส้น: ให้เส้นขาดใต้ตัวอักษร */
   tr.hist.zero td.hscale{ background:var(--shade); }
   td.edit{ font-family:"Noto Sans Thai","Tahoma","Leelawadee UI",sans-serif; font-size:12.5px; text-align:left; }
   td.edit[contenteditable]:hover{ outline:1px dashed var(--navy); outline-offset:-2px; cursor:text; }
@@ -175,9 +179,15 @@
     var qn = D.nwLcl, e1 = tne(qn);
 
     // แถวการกระจาย: >10, 10, 9.5, … , -5, <-5
-    var BINS = [{ key: 'gt', label: '>' + TOP }];
-    for (var v = TOP; v >= BOTTOM - 1e-9; v -= STEP) BINS.push({ key: Math.round(v * 10) / 10, label: (Math.round(v * 10) / 10).toString() });
-    BINS.push({ key: 'lt', label: '<' + BOTTOM });
+    // ป้ายสเกล = น้ำหนักจริง: แถวกลาง (0) คือ Target แล้ว ±0.5 ขึ้น/ลง (ไม่มี Target = ป้ายส่วนต่างเหมือนเดิม)
+    function wLabel(d) {
+      if (T == null) return (Math.round(d * 10) / 10).toString();
+      var x = Math.round((T + d) * 100) / 100;
+      return Math.abs(x * 10 - Math.round(x * 10)) < 1e-9 ? x.toFixed(1) : x.toFixed(2);
+    }
+    var BINS = [{ key: 'gt', label: '>' + wLabel(TOP) }];
+    for (var v = TOP; v >= BOTTOM - 1e-9; v -= STEP) BINS.push({ key: Math.round(v * 10) / 10, label: wLabel(Math.round(v * 10) / 10) });
+    BINS.push({ key: 'lt', label: '<' + wLabel(BOTTOM) });
     function binIndex(d) {
       if (d >= TOP + STEP / 2) return 0;
       if (d < BOTTOM - STEP / 2) return BINS.length - 1;
@@ -185,12 +195,23 @@
       return 1 + Math.round((TOP - k) / STEP);
     }
     var uclD = D.nwUcl != null && T != null ? D.nwUcl - T : null, lclD = D.nwLcl != null && T != null ? D.nwLcl - T : null;
-    // เส้นแดงใต้แถวสุดท้ายที่ยังเกิน UCL (= เหนือแถวที่ครอบค่า UCL) และใต้แถวที่ครอบค่า LCL
+    // เส้นแดงอยู่ที่ค่า UCL / LCL ของสเปกจริง: แถว k ครอบ [k-0.25, k+0.25) — เส้นอยู่ที่ตำแหน่งของค่านั้นในแถว (UCL 90.0 = กลางแถว 90.0)
+    function linePos(dv) {
+      if (dv == null || dv > TOP + STEP / 2 || dv < BOTTOM - STEP / 2) return null;       // อยู่นอกช่วงที่แสดง
+      var k = Math.round(dv / STEP) * STEP;
+      return { key: Math.round(k * 10) / 10, frac: Math.max(0, Math.min(1, (k + STEP / 2 - dv) / STEP)) };
+    }
+    var uPos = linePos(uclD), lPos = linePos(lclD);
     function lineClass(b) {
       if (typeof b.key !== 'number') return '';
-      if (uclD != null && Math.abs(b.key - (Math.round(uclD / STEP) * STEP + STEP)) < 1e-9) return ' ucl';
-      if (lclD != null && Math.abs(b.key - Math.round(lclD / STEP) * STEP) < 1e-9) return ' lcl';
-      return '';
+      return (uPos && Math.abs(b.key - uPos.key) < 1e-9 ? ' ucl' : '') + (lPos && Math.abs(b.key - lPos.key) < 1e-9 ? ' lcl' : '');
+    }
+    function lineStyle(b) {
+      if (typeof b.key !== 'number') return '';
+      var st = '';
+      if (uPos && Math.abs(b.key - uPos.key) < 1e-9) st += '--uy:' + (uPos.frac * 100).toFixed(1) + '%;';
+      if (lPos && Math.abs(b.key - lPos.key) < 1e-9) st += '--ly:' + (lPos.frac * 100).toFixed(1) + '%;';
+      return st ? ' style="' + st + '"' : '';
     }
 
     function compute() {
@@ -255,7 +276,7 @@
           else if (gi % 2 === 1) rt = '<span class="rt mut">' + b.label + '</span>';      // ตัวเลขสเกลซ้ำทุก 2 ช่วง (อ่านง่ายเวลาพิมพ์)
           return '<td class="cell hn">' + (c || '') + '</td><td class="cell hbar" colspan="2">' + (w ? '<span class="bar" style="width:max(2px, calc((100% - 44px) * ' + w.toFixed(4) + '))"></span>' : '') + rt + '</td>';
         }).join('');
-        return '<tr class="' + cls + '">' + left + mid + '<td class="cell hscale">' + b.label + '</td>' + cells + '</tr>';
+        return '<tr class="' + cls + '"' + lineStyle(b) + '>' + left + mid + '<td class="cell hscale">' + b.label + '</td>' + cells + '</tr>';
       }).join('');
 
       var CHECKS = ['Tare ตาชั่ง', 'ลูกน้ำตาชั่งตรงกลาง', 'กลิ่นวัตถุดิบหลังผสม', 'เปิดใบพัดถังพักสารละลาย'];

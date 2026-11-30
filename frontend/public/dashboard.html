@@ -227,7 +227,7 @@
             <button class="range-btn" data-ms="600000">10m</button>
             <button class="range-btn" data-ms="1800000">30m</button>
             <button class="range-btn" data-ms="3600000">1h</button>
-            <button class="range-btn active" data-ms="all" title="ทุกค่าที่หน้าเว็บเก็บไว้ (สูงสุด 12,000 ชิ้นล่าสุด) — กราฟรายชิ้นแสดง 120 ชิ้นล่าสุด">ทั้งหมด</button>
+            <button class="range-btn active" data-ms="all" title="ทุกชิ้นของเอกสารที่กำลังรัน · ไม่มีเอกสาร = ทุกชิ้นตั้งแต่เริ่มกะ (DS 06:00 / NS 17:30) — กราฟรายชิ้นแสดงชิ้นล่าสุด">ทั้งหมด</button>
             <span class="range-sep"></span>
             <input type="text" id="rangeFrom" class="time-input" placeholder="HH:MM" inputmode="numeric" maxlength="5" autocomplete="off">
             <span style="color:var(--text-faint);">–</span>
@@ -285,7 +285,8 @@
 <script>
 const SPEC = { LSL:80.5, TARGET:82, USL:85 };
 let CURRENT_SESSION = null; // เอกสาร (session) ที่กำลังรันอยู่บนเครื่องที่กำลังดู — null ถ้าไม่มี
-const BUFFER_MAX = 12000;   // จำนวนแถวสูงสุดที่เก็บไว้ในหน้าเว็บ (= จำนวนที่ขอย้อนหลังตอนเปิดหน้า) — พอสำหรับ 1 ชม. ที่ 170 ชิ้น/นาที
+const BUFFER_MAX = 250000;  // แถวสูงสุดที่เก็บในหน้าเว็บ — "ทั้งหมด" = ทั้งเอกสาร / ทั้งกะ (กะ 12 ชม. ที่ 170 ชิ้น/นาที ≈ 122,400 ชิ้น)
+const RECENT_MS = 60*60*1000; // เก็บชั่วโมงล่าสุดไว้เสมอ (ปุ่ม 5m–1h) แม้เอกสาร / กะ เพิ่งเริ่ม
 const STRIP_WINDOW = 120;   // max points shown on the scrolling individuals chart when no range narrows it further
 
 // ---- backend ----
@@ -325,21 +326,36 @@ function parseTimeToday(timeStr){
   return d;
 }
 
-/** กรองแถวให้เหลือเฉพาะ "ที่เกิดขึ้นหลังกดเริ่มเอกสารนี้จริงๆ" โดยใช้ ID ของแถว (ไม่ใช่เวลา)
- *  เหตุผล: session.start_time (จาก backend) กับ weight.time_stamp อาจอยู่คนละ timezone/format กัน
- *  (เช่นอันหนึ่งมี Z ต่อท้ายเป็น UTC อีกอันเป็นเวลาท้องถิ่นดิบๆ) เทียบกันตรงๆ ด้วย Date แล้วเพี้ยนได้
- *  ID เป็น auto-increment เรียงจากน้อยไปมากเสมอ จึงใช้เทียบได้แม่นยำกว่า ไม่มีปัญหาเรื่อง timezone เลย
- *  boundary ID ถูกจำไว้ตอนกด "เริ่มเอกสาร" (ดู btnStartDocConfirm) เก็บใน localStorage ต่อเครื่องชั่ง
- *  เพื่อให้รอดจากการ reload/สลับหน้าไปมา ถ้าไม่มี boundary เก็บไว้ (เช่นเอกสารถูกเริ่มจากที่อื่น) จะไม่กรอง */
+const pad2 = (n)=>String(n).padStart(2,'0');
+/** กะปัจจุบันตามปฏิทินโรงงาน (backend/src/shift.js): DS 06:00–17:30 · NS 17:30–06:00 (ก่อน 06:00 = NS ที่เริ่มเมื่อวาน) */
+function shiftStart(now = new Date()){
+  const m = now.getHours()*60 + now.getMinutes(), d = new Date(now);
+  if(m >= 6*60 && m < 17*60 + 30){ d.setHours(6, 0, 0, 0); return { start:d, code:'DS' }; }
+  if(m < 6*60) d.setDate(d.getDate() - 1);
+  d.setHours(17, 30, 0, 0); return { start:d, code:'NS' };
+}
+/** "ทั้งหมด" = ทุกชิ้นของเอกสารที่กำลังรัน (ตาม session_id ของแต่ละชิ้น) · ไม่มีเอกสาร = ทุกชิ้นตั้งแต่เริ่มกะปัจจุบัน */
+function currentScope(){
+  const s = CURRENT_SESSION;
+  if(s && s.id != null) return { kind:'session', sessionId:Number(s.id), key:`s${s.id}`, label:`เอกสาร${s.product_code ? ' ' + s.product_code : ''} #${s.id}` };
+  const sh = shiftStart();
+  return { kind:'shift', from:sh.start, key:`f${sh.start.getTime()}`, label:`กะ ${sh.code} ตั้งแต่ ${pad2(sh.start.getHours())}:${pad2(sh.start.getMinutes())}` };
+}
+let SCOPE = null;          // ขอบเขตที่โหลดไว้ใน buffer ล่าสุด (เทียบกับ currentScope() เพื่อรู้ว่าต้องโหลดใหม่)
+let scopeLoading = false;
+function inScope(sc){
+  return sc.kind === 'session' ? (r => r.sid === sc.sessionId) : (t0 => r => r.ts.getTime() >= t0)(sc.from.getTime());
+}
+/** มีเอกสารรันอยู่: ช่วง 5m–1h นับเฉพาะชิ้นของเอกสารนั้น */
 function sessionScope(rows){
-  if(!CURRENT_SESSION) return rows;
-  let minId = null;
-  try{
-    const raw = localStorage.getItem(`spc_scope_minid_${SCALE_ID}`);
-    if(raw != null) minId = Number(raw);
-  }catch(err){ /* localStorage ใช้ไม่ได้ (เช่น private mode เก่ามาก) — ไม่กรอง ดีกว่าพังทั้งหน้า */ }
-  if(minId == null || !Number.isFinite(minId)) return rows;
-  return rows.filter(r => r.id > minId);
+  const sc = currentScope();
+  return sc.kind === 'session' ? rows.filter(inScope(sc)) : rows;
+}
+/** ชื่อช่วงที่แสดงบนจอ — "ทั้งหมด" บอกว่าเป็นเอกสารไหน / กะไหน */
+function viewLabel(){
+  if(useCustomRange || selectedRangeMs != null) return selectedRangeLabel;
+  const sc = currentScope();
+  return `ทั้งหมด · ${sc.label}` + (SCOPE && SCOPE.key === sc.key && SCOPE.truncated ? ` (${BUFFER_MAX.toLocaleString('en-US')} ชิ้นล่าสุด)` : '');
 }
 
 function getView(){
@@ -349,8 +365,8 @@ function getView(){
     const src = customBuffer || buffer;
     return src.filter(r=> r.ts>=customFrom && r.ts<=customTo);
   }
-  const base = selectedRangeMs==null ? buffer : buffer.filter(r=>r.ts.getTime()>=Date.now()-selectedRangeMs);
-  return sessionScope(base);
+  if(selectedRangeMs==null) return buffer.filter(inScope(currentScope()));
+  return sessionScope(buffer.filter(r=>r.ts.getTime()>=Date.now()-selectedRangeMs));
 }
 
 let buffer = [];          // ข้อมูลจริงจาก backend เรียงเก่า -> ใหม่
@@ -424,7 +440,21 @@ function mapRow(r){
     value,
     status: statusOf(value),
     ts: new Date(r.time_stamp),
+    sid: r.session_id == null ? null : Number(r.session_id),
   };
+}
+/** แถวแบบย่อจาก /api/weights/scope: [id, weight, time_stamp, session_id] */
+const mapCompact = (a)=> mapRow({ id:a[0], weight:a[1], time_stamp:a[2], session_id:a[3] });
+
+/** ตัดแถวเก่าทิ้ง: เก็บทั้งเอกสาร / ทั้งกะ + ชั่วโมงล่าสุด (สูงสุด BUFFER_MAX) */
+function trimBuffer(){
+  const sc = currentScope();
+  const keepFrom = Math.min(sc.kind === 'shift' ? sc.from.getTime() : Infinity, Date.now() - RECENT_MS);
+  const sid = sc.kind === 'session' ? sc.sessionId : undefined;
+  let cut = 0;
+  while(cut < buffer.length && buffer[cut].ts.getTime() < keepFrom && buffer[cut].sid !== sid) cut++;
+  if(buffer.length - cut > BUFFER_MAX) cut = buffer.length - BUFFER_MAX;
+  if(cut) buffer.splice(0, cut);
 }
 
 /** ใส่แถวใหม่ลง buffer (ข้ามแถวซ้ำ/ค่าเสีย) แล้วคืนจำนวนที่เพิ่มจริง */
@@ -438,7 +468,7 @@ function ingest(rows){
     lastId = rec.id;
     added++;
   }
-  if(buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);
+  if(added) trimBuffer();
   return added;
 }
 
@@ -525,20 +555,41 @@ async function initScalePicker(){
   }
 }
 
-/** โหลดข้อมูลย้อนหลังทั้งชุด (ใช้ตอนเปิดหน้าและตอนกด Reset) */
+/** โหลดข้อมูลทั้งชุด (ตอนเปิดหน้า, กด Reset, เริ่ม/หยุดเอกสาร, ขึ้นกะใหม่):
+ *  ทุกชิ้นของ "ทั้งหมด" (เอกสาร / กะ — ไม่จำกัด 12,000 ชิ้นเหมือนเดิม) + ชั่วโมงล่าสุดสำหรับปุ่ม 5m–1h */
 async function loadHistory(){
-  setConn('wait','กำลังโหลดข้อมูลย้อนหลัง…');
-  const data = await api(`/api/weights/history?limit=${BUFFER_MAX}${scaleQS()}`);
-  buffer = []; lastId = 0;
-  ingest(data.rows || []);
+  if(SCALE_ID == null){                // ยังไม่มีเครื่อง: แบบเดิม
+    const data = await api(`/api/weights/history?limit=12000${scaleQS()}`);
+    buffer = []; lastId = 0; ingest(data.rows || []); renderAll();
+    return data;
+  }
+  const sc = currentScope();
+  setConn('wait', `กำลังโหลดข้อมูล ${sc.label} …`);
+  const recentFrom = new Date(Date.now() - RECENT_MS);
+  const q = sc.kind === 'session' ? `sessionId=${sc.sessionId}` : `from=${encodeURIComponent(toLocalIso(sc.from))}`;
+  const jobs = [api(`/api/weights/scope?scaleId=${SCALE_ID}&${q}`)];
+  if(sc.kind === 'session' || sc.from > recentFrom) jobs.push(api(`/api/weights/scope?scaleId=${SCALE_ID}&from=${encodeURIComponent(toLocalIso(recentFrom))}`));
+  const [main, recent] = await Promise.all(jobs);
+  const byId = new Map();
+  for(const d of [recent, main]) for(const a of (d && d.rows) || []){ const r = mapCompact(a); if(Number.isFinite(r.value) && Number.isFinite(r.id) && !isNaN(r.ts.getTime())) byId.set(r.id, r); }
+  const rows = [...byId.values()].sort((a, b)=>a.id - b.id);
+  buffer = rows; lastId = rows.length ? rows[rows.length - 1].id : 0;
+  SCOPE = { ...sc, truncated: !!main.truncated, count: main.count || 0 };
+  trimBuffer();
   renderAll();
   setConn(
-    data.source === 'memory' ? 'wait' : 'ok',
-    data.source === 'memory'
+    main.source === 'memory' ? 'wait' : 'ok',
+    main.source === 'memory'
       ? 'DB มีปัญหา — กำลังใช้ข้อมูลสำรองใน memory'
-      : `โหลดแล้ว ${buffer.length} แถว`
+      : `โหลดแล้ว ${(main.count || 0).toLocaleString('en-US')} ชิ้น (${sc.label})`
   );
-  return data;
+  return main;
+}
+/** เอกสารเริ่ม/หยุด หรือขึ้นกะใหม่ → โหลด "ทั้งหมด" ใหม่ (ครั้งเดียว ไม่ซ้อนกัน) */
+function reloadScopeIfChanged(){
+  if(scopeLoading || !SCOPE || currentScope().key === SCOPE.key) return;
+  scopeLoading = true;
+  loadHistory().catch(err => setConn('down', 'โหลดข้อมูลใหม่ไม่สำเร็จ: ' + err.message)).finally(()=>{ scopeLoading = false; });
 }
 
 /** ขอเฉพาะแถวใหม่ที่เกิดขึ้นหลัง lastId */
@@ -548,6 +599,7 @@ async function poll(){
   try{
     const data = await api(`/api/weights?sinceId=${lastId}&limit=${POLL_LIMIT}${scaleQS()}`);
     const added = ingest(data.rows || []);
+    reloadScopeIfChanged();            // ขึ้นกะใหม่ระหว่างเปิดหน้า
     if(added > 0 || !useCustomRange) renderAll();
     if(data.source === 'memory') setConn('wait','DB มีปัญหา — กำลังใช้ข้อมูลสำรองใน memory');
     else setConn('ok', added ? `+${added} แถวใหม่` : 'เชื่อมต่ออยู่');
@@ -656,6 +708,7 @@ async function loadCurrentSession(){
   SPEC_INFO.offData = !SPEC_INFO.mismatch && checkSpecVsData();
   renderSpecWarn();
   renderDocBar();
+  reloadScopeIfChanged();              // เอกสารเพิ่งเริ่ม/หยุด (จากหน้านี้หรือเครื่องอื่น) → "ทั้งหมด" เปลี่ยนขอบเขต
   // CURRENT_SESSION เพิ่งเปลี่ยน (เช่น เพิ่งเริ่ม/หยุดเอกสาร) — สั่ง re-render ทันที ไม่ต้องรอ poll() รอบถัดไป
   // เพื่อให้ sessionScope() ใน getView() มีผลกับกราฟ/KPI ที่เห็นอยู่ตอนนี้เลย
   safeRender(renderAll, 'renderAll (after loadCurrentSession)');
@@ -742,10 +795,7 @@ document.getElementById('btnStartDocConfirm').addEventListener('click', async ()
     document.getElementById('startDocErr').textContent = err.message;
     return;
   }
-  // เริ่มเอกสารสำเร็จแล้ว ณ จุดนี้ — จำ "ID ล่าสุดที่มีอยู่ตอนนี้" ไว้เป็น boundary ของเอกสารนี้
-  // (แถวที่ id <= boundary ถือเป็นของเก่า/ก่อนเอกสารนี้ ไม่นับ) เก็บลง localStorage เพื่อให้รอดจากการ reload
-  try{ localStorage.setItem(`spc_scope_minid_${SCALE_ID}`, String(lastId)); }catch(err){ /* ignore */ }
-  // แล้ว reload หน้าทั้งหมดให้กราฟ/KPI/Range/zoom เริ่มนับใหม่จากศูนย์ชัดเจน
+  // เริ่มเอกสารสำเร็จ — reload หน้าให้ "ทั้งหมด" เป็นชิ้นของเอกสารนี้ (นับจาก session_id ของแต่ละชิ้น) และกราฟ/zoom เริ่มใหม่
   location.reload();
 });
 
@@ -757,8 +807,6 @@ document.getElementById('btnStopDoc').addEventListener('click', async () => {
     alert('หยุดเอกสารไม่สำเร็จ: ' + err.message);
     return;
   }
-  // หยุดเอกสารสำเร็จแล้ว — ล้าง boundary ID ที่เก็บไว้ตอนเริ่มเอกสารนี้ทิ้งด้วย (จะได้ไม่ค้างไปกวนเอกสารถัดไป)
-  try{ localStorage.removeItem(`spc_scope_minid_${SCALE_ID}`); }catch(err){ /* ignore */ }
   // ส่วนรีเฟรชหน้าจอแยกออกมา ไม่ให้ error ตรงนี้กลายเป็น "หยุดเอกสารไม่สำเร็จ" ที่หลอกผู้ใช้
   // หมายเหตุ: ตอน "หยุด" เอกสาร ตั้งใจไม่ล้าง buffer เหมือนตอน "เริ่ม" เพราะผู้ใช้มักจะกด Export Report
   // ดูสรุปผลของ batch ที่เพิ่งจบต่อทันที ถ้าล้างข้อมูลตรงนี้ไปด้วยจะกด Export ไม่ได้ผลลัพธ์ที่ถูกต้อง
@@ -838,17 +886,51 @@ async function loadAlertSettings(){
       yellowSound: s['zone.yellowSound'] === 'true', redSound: s['zone.redSound'] !== 'false',
     };
     if(ZONE.redPct <= ZONE.yellowPct) ZONE.redPct = Math.min(99, ZONE.yellowPct + 1);
+    GHOST = { enabled: s['ghost.enabled'] !== 'false', pct: Math.max(1, num(s['ghost.pct'], 15)), k: Math.max(1, num(s['ghost.sigma'], 8)) };
   }catch(err){ /* ใช้ค่า default ถ้าโหลดไม่ได้ */ }
 }
 
-function computeCpCpk(vals, lsl, usl){
-  if(vals.length < 2) return { cp:null, cpk:null };
+// ================= Ghost weight =================
+// ชิ้นว่าง / ชิ้นซ้อน / เครื่องอ่านพลาด (เช่น 0 g, 282 g) ไม่ใช่น้ำหนักที่เครื่องเติมจริง — ค่าเดียวที่ห่างมากทำให้ σ พองหลายเท่า
+// เกณฑ์เดียวกับใบ WEIGHT CHECK RECORD: มัธยฐาน ± max(pct% ของมัธยฐาน, k·σ ที่ประมาณจาก MAD, 1 g) — ตั้งที่หน้า "ตั้งค่า"
+// ไม่นับในค่าเฉลี่ย / Std Dev / Cp / Cpk เท่านั้น — ผ่าน/ไม่ผ่าน, Min/Max และข้อมูลในฐานข้อมูลยังมีทุกชิ้น
+let GHOST = { enabled:true, pct:15, k:8 };
+const ghostMemo = { key:'', val:null };
+function ghostLimits(vals){
+  const n = vals.length;
+  if(!GHOST.enabled || n < 10) return null;
+  const key = `${n}|${vals[0]}|${vals[n >> 1]}|${vals[n - 1]}|${GHOST.pct}|${GHOST.k}`;
+  if(ghostMemo.key === key) return ghostMemo.val;
+  // นับต่อค่า (เครื่องชั่งละเอียด 0.1 g → ค่าไม่ซ้ำไม่กี่พันค่า) แทนการเรียงแสนค่า
+  const cnt = new Map(); for(const v of vals) cnt.set(v, (cnt.get(v) || 0) + 1);
+  const kth = (pairs, idx)=>{ let c = 0; for(const [v, m] of pairs){ c += m; if(c > idx) return v; } return pairs.length ? pairs[pairs.length - 1][0] : 0; };
+  const byV = [...cnt.entries()].sort((a, b)=>a[0] - b[0]);
+  const med = kth(byV, n >> 1);
+  const dev = new Map(); for(const [v, m] of byV){ const d = Math.abs(v - med); dev.set(d, (dev.get(d) || 0) + m); }
+  const mad = kth([...dev.entries()].sort((a, b)=>a[0] - b[0]), n >> 1);
+  const spread = Math.max(GHOST.pct/100*med, GHOST.k*1.4826*mad, 1);
+  ghostMemo.key = key;
+  ghostMemo.val = { lo: Math.round((med - spread)*10)/10, hi: Math.round((med + spread)*10)/10, med };
+  return ghostMemo.val;
+}
+/** ค่าที่ใช้คิด Mean / SD / Cp / Cpk (ไม่รวม ghost) + จำนวนที่ไม่นับ */
+function realVals(all){
+  const g = ghostLimits(all);
+  if(!g) return { vals:all, ghost:null, ghostN:0 };
+  const vals = all.filter(v => v >= g.lo && v <= g.hi);
+  return { vals, ghost:g, ghostN: all.length - vals.length };
+}
+const ghostText = (o)=> o && o.ghostN ? `ไม่นับ ghost ${o.ghostN.toLocaleString('en-US')} ชิ้น (ต่ำกว่า ${o.ghost.lo} หรือเกิน ${o.ghost.hi} g)` : '';
+
+function computeCpCpk(all, lsl, usl){
+  const { vals, ghost, ghostN } = realVals(all);
+  if(vals.length < 2) return { cp:null, cpk:null, ghost, ghostN };
   const m = mean(vals);
   const sd = stdev(vals);
-  if(!sd) return { cp:null, cpk:null };
+  if(!sd) return { cp:null, cpk:null, ghost, ghostN };
   const cp = (usl - lsl) / (6*sd);
   const cpk = Math.min((usl - m)/(3*sd), (m - lsl)/(3*sd));
-  return { cp, cpk };
+  return { cp, cpk, ghost, ghostN };
 }
 
 /** จำนวน/สัดส่วนที่หลุดสเปกย้อนหลัง N ชั่วโมง — สรุปจาก server (ครบทุกชิ้น ไม่จำกัดแค่ที่หน้าเว็บเก็บไว้) */
@@ -1103,7 +1185,8 @@ function renderAll(latest){
 
 // ================= KPI row =================
 function computeKpi(view){
-  const vals = view.map(r=>r.value);
+  const all = view.map(r=>r.value);
+  const { vals, ghost, ghostN } = realVals(all);            // Mean / SD / Cp / Cpk ไม่นับ ghost weight
   const m = mean(vals), sd = stdev(vals);
   const cp = sd>0 ? (SPEC.USL-SPEC.LSL)/(6*sd) : 0;
   const cpk = sd>0 ? Math.min(SPEC.USL-m, m-SPEC.LSL)/(3*sd) : 0;
@@ -1112,9 +1195,9 @@ function computeKpi(view){
   const over = view.filter(r=>r.value>SPEC.USL).length;
   const under = view.filter(r=>r.value<SPEC.LSL).length;
   const pass = view.length - over - under;
-  const minV = view.length ? vals.reduce((a,b)=>Math.min(a,b), Infinity) : null;
-  const maxV = view.length ? vals.reduce((a,b)=>Math.max(a,b), -Infinity) : null;
-  return { n:view.length, mean:m, sd, cp, cpk, min:minV, max:maxV, pass, over, under, warn, oos, label:selectedRangeLabel };
+  const minV = view.length ? all.reduce((a,b)=>Math.min(a,b), Infinity) : null;
+  const maxV = view.length ? all.reduce((a,b)=>Math.max(a,b), -Infinity) : null;
+  return { n:view.length, nCalc:vals.length, mean:m, sd, cp, cpk, min:minV, max:maxV, pass, over, under, warn, oos, label:viewLabel(), ghost, ghostN };
 }
 /** สถิติของช่วงที่เลือก (Mean / SD / Cp / Cpk / ผ่าน-ไม่ผ่าน) — เก็บไว้ให้กราฟหลักและหน้ารายละเอียดใช้ (ไม่มีการ์ด KPI แล้ว) */
 function renderKPIs(){ LAST_KPI = computeKpi(getView()); }
@@ -1149,13 +1232,16 @@ function openKpiDetail(key){
   const n = k.n, sigma6 = 6*k.sd, tol = SPEC.USL-SPEC.LSL;
   const cpu = k.sd>0 ? (SPEC.USL-k.mean)/(3*k.sd) : null, cpl = k.sd>0 ? (k.mean-SPEC.LSL)/(3*k.sd) : null;
   const off = k.mean - SPEC.TARGET;
+  // Mean / SD / Cp / Cpk ไม่นับ ghost weight — บอกว่าตัดไปกี่ชิ้น (ตั้งเกณฑ์ที่หน้า "ตั้งค่า")
+  const gRow = !GHOST.enabled ? [['Ghost weight','นับทุกชิ้น (ปิดการตัดที่หน้า "ตั้งค่า")']]
+    : [['ไม่นับ ghost weight', k.ghostN ? `${fmtN(k.ghostN)} ชิ้น (ต่ำกว่า ${k.ghost.lo} หรือเกิน ${k.ghost.hi} g)` : 'ไม่มี']];
   let title='', body='';
   if(key==='cp'){
     title = `Cp = ${f(k.cp)} · ${capLevelText(k.cp)}`;
     body = `<p class="kd-lead">Cp บอกว่า "ความกว้างของการกระจาย" แคบกว่าช่วงสเปกแค่ไหน (ยังไม่ดูว่าค่าเฉลี่ยอยู่ตรงไหน)</p>
       <div class="kd-formula">Cp = (USL − LSL) ÷ 6σ = (${f(SPEC.USL,1)} − ${f(SPEC.LSL,1)}) ÷ (6 × ${f(k.sd,3)}) = <b>${f(k.cp)}</b></div>
       ${normalCurveSvg(k)}${critTable(k.cp, ALERT_SETTINGS.cpMin)}
-      ${kdRows([['Mean',f(k.mean)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['ช่วงสเปก (USL − LSL)',f(tol)+' g'],['ความกว้างการกระจาย (6σ)',f(sigma6)+' g'],['จำนวนค่า',fmtN(n)],['ช่วงข้อมูล',k.label]])}
+      ${kdRows([['Mean',f(k.mean)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['ช่วงสเปก (USL − LSL)',f(tol)+' g'],['ความกว้างการกระจาย (6σ)',f(sigma6)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
       <p class="kd-tip">${k.cp>=1.33 ? 'การกระจายแคบพอ ถ้าค่าเฉลี่ยตรง Target จะผลิตได้ในสเปกสม่ำเสมอ' : `ต้องลดความแปรปรวน (σ) ให้เหลือไม่เกิน ${f(tol/8,3)} g จึงจะได้ Cp ≥ 1.33 — ตรวจเครื่องเติม หัวฉีด วัตถุดิบ และความเร็วไลน์`}</p>`;
   } else if(key==='cpk'){
     title = `Cpk = ${f(k.cpk)} · ${capLevelText(k.cpk)}`;
@@ -1163,22 +1249,22 @@ function openKpiDetail(key){
     body = `<p class="kd-lead">Cpk คือความสามารถ "จริง" — นับทั้งความกว้างการกระจายและการเยื้องของค่าเฉลี่ย โดยใช้ฝั่งที่ใกล้ขอบสเปกที่สุด</p>
       <div class="kd-formula">Cpk = min( (USL − x̄) ÷ 3σ , (x̄ − LSL) ÷ 3σ ) = min( ${f(cpu)} , ${f(cpl)} ) = <b>${f(k.cpk)}</b></div>
       ${normalCurveSvg(k)}${critTable(k.cpk, ALERT_SETTINGS.cpkMin)}
-      ${kdRows([['Mean (x̄)',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['CPU (ฝั่ง USL)',f(cpu)],['CPL (ฝั่ง LSL)',f(cpl)],['ใกล้ขอบด้าน',near],['จำนวนค่า',fmtN(n)]])}
+      ${kdRows([['Mean (x̄)',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['CPU (ฝั่ง USL)',f(cpu)],['CPL (ฝั่ง LSL)',f(cpl)],['ใกล้ขอบด้าน',near],['จำนวนค่า',fmtN(n)],...gRow])}
       <p class="kd-tip">${Math.abs(off) > tol*0.075 ? `ค่าเฉลี่ย${off>0?'สูง':'ต่ำ'}กว่า Target ${f(Math.abs(off))} g — ปรับน้ำหนักเติม${off>0?'ลง':'ขึ้น'}ประมาณ ${f(Math.abs(off),1)} g จะทำให้ Cpk ขึ้นไปใกล้ Cp (${f(k.cp)})` : 'ค่าเฉลี่ยอยู่ใกล้ Target แล้ว ถ้า Cpk ยังต่ำ ต้องลดความแปรปรวน (ดูการ์ด Cp)'}</p>`;
   } else if(key==='mean'){
     title = `Mean = ${f(k.mean)} g`;
     body = `<p class="kd-lead">ค่าเฉลี่ยน้ำหนักของทุกชิ้นในช่วงที่เลือก เทียบกับ Target</p>${normalCurveSvg(k)}
-      ${kdRows([['Mean',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['LSL / USL',`${f(SPEC.LSL,1)} / ${f(SPEC.USL,1)} g`],['Std Dev (σ)',f(k.sd,3)+' g'],['จำนวนค่า',fmtN(n)],['ช่วงข้อมูล',k.label]])}
+      ${kdRows([['Mean',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['LSL / USL',`${f(SPEC.LSL,1)} / ${f(SPEC.USL,1)} g`],['Std Dev (σ)',f(k.sd,3)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
       <p class="kd-tip">${off>0 ? `ให้น้ำหนักเกินเฉลี่ย ${f(off)} g/ชิ้น — ประมาณ ${f(off*n/1000)} kg ในช่วงนี้ (ต้นทุนวัตถุดิบ)` : off<0 ? `ต่ำกว่า Target เฉลี่ย ${f(-off)} g/ชิ้น — เสี่ยงน้ำหนักขาด ควรปรับน้ำหนักเติมขึ้น` : 'ตรง Target พอดี'}</p>`;
   } else if(key==='sd'){
     title = `Std Dev = ${f(k.sd,3)} g`;
     body = `<p class="kd-lead">ค่าเบี่ยงเบนมาตรฐาน (σ) บอกความสม่ำเสมอของน้ำหนัก — ยิ่งต่ำยิ่งดี</p>${normalCurveSvg(k)}
-      ${kdRows([['σ',f(k.sd,3)+' g'],['6σ (ครอบ 99.7% ของชิ้น)',f(sigma6)+' g'],['ช่วงสเปก',f(tol)+' g'],['6σ ÷ ช่วงสเปก',tol>0? (sigma6/tol*100).toFixed(0)+'%':'-'],['σ สูงสุดที่ยังได้ Cp 1.33',f(tol/8,3)+' g'],['จำนวนค่า',fmtN(n)]])}
+      ${kdRows([['σ',f(k.sd,3)+' g'],['6σ (ครอบ 99.7% ของชิ้น)',f(sigma6)+' g'],['ช่วงสเปก',f(tol)+' g'],['6σ ÷ ช่วงสเปก',tol>0? (sigma6/tol*100).toFixed(0)+'%':'-'],['σ สูงสุดที่ยังได้ Cp 1.33',f(tol/8,3)+' g'],['จำนวนค่า',fmtN(n)],...gRow])}
       <p class="kd-tip">${sigma6 <= tol*0.75 ? 'การกระจายแคบกว่าช่วงสเปกพอสมควร — ดี' : sigma6 <= tol ? 'การกระจายเกือบเต็มช่วงสเปก — ต้องตั้งค่าเฉลี่ยให้ตรง Target มาก ๆ' : 'การกระจายกว้างกว่าช่วงสเปก — จะมีชิ้นหลุดสเปกแน่นอน ต้องลดความแปรปรวน'}</p>`;
   } else if(key==='minmax'){
     title = `Min / Max = ${f(k.min,1)} / ${f(k.max,1)} g`;
     body = kdRows([['ต่ำสุด',f(k.min,1)+' g'],['สูงสุด',f(k.max,1)+' g'],['ช่วงกว้าง',f(k.max-k.min,1)+' g'],['LSL / USL',`${f(SPEC.LSL,1)} / ${f(SPEC.USL,1)} g`],['จำนวนค่า',fmtN(n)]])+
-      `<p class="kd-tip">${k.min<SPEC.LSL || k.max>SPEC.USL ? 'มีค่าที่อยู่นอกสเปก — ดูจำนวนในการ์ด "ผลการชั่ง"' : 'ทุกค่าอยู่ในสเปก'} · ค่าที่ห่างจากกลุ่มมาก (เช่น 150 g ขณะที่ปกติ 73 g) มักเป็นชิ้นซ้อนหรือวัตถุแปลกปลอม ไม่ใช่การเติมผิด</p>`;
+      `<p class="kd-tip">${k.min<SPEC.LSL || k.max>SPEC.USL ? 'มีค่าที่อยู่นอกสเปก — ดูจำนวนในการ์ด "ผลการชั่ง"' : 'ทุกค่าอยู่ในสเปก'} · ค่าที่ห่างจากกลุ่มมาก (เช่น 150 g ขณะที่ปกติ 73 g) มักเป็นชิ้นซ้อนหรือวัตถุแปลกปลอม ไม่ใช่การเติมผิด${k.ghostN ? ` — ${fmtN(k.ghostN)} ชิ้นแบบนี้ (ต่ำกว่า ${k.ghost.lo} หรือเกิน ${k.ghost.hi} g) ไม่นับใน Mean / Std Dev / Cp / Cpk` : ''}</p>`;
   } else if(key==='yield'){
     const pcx=(v)=> n? (v/n*100).toFixed(2)+'%' : '-';
     title = `ผลการชั่ง ${fmtN(n)} ชิ้น`;
@@ -1205,7 +1291,7 @@ function renderHistogram(targetSvg, forceW, forceH){
   const outside = h.below.count + h.above.count;
   const w = h.width ? (h.width >= 1 ? h.width.toFixed(0) : h.width >= 0.1 ? h.width.toFixed(1) : h.width.toFixed(2)) : '–';
   document.getElementById('histMeta').textContent =
-    `n=${h.n.toLocaleString('en-US')} · ${selectedRangeLabel} · ช่องละ ${w} g` +
+    `n=${h.n.toLocaleString('en-US')} · ${viewLabel()} · ช่องละ ${w} g` +
     (outside > 0 ? ` · ${outside.toLocaleString('en-US')} ค่าอยู่ไกลจากกลุ่มหลัก (แท่งขอบ)` : '') +
     (h.n > 0 && !h.specInRange ? ' · ⚠ สเปกไม่ตรงกับน้ำหนักที่ผลิตจริง' : '');
   if(h.n < 2) return;
@@ -1352,7 +1438,7 @@ function xlPrepare(){
     items = view.slice(n0).map((r,i)=>({ v:r.value, t:r.ts.getTime(), k:n0 + i + 1, key:r.id }));
     vals = view.map(r=>r.value);
     series = vals;
-    meta = `${selectedRangeLabel} · ${view.length.toLocaleString('en-US')} ชิ้น`;
+    meta = `${viewLabel()} · ${view.length.toLocaleString('en-US')} ชิ้น`;
     title = 'X chart · น้ำหนักแต่ละชิ้นเทียบกรอบ spec';
     rows = ['ชิ้นที่', 'วันที่', 'เวลา', 'น้ำหนัก (g)'];
   }
@@ -2080,7 +2166,10 @@ function xlDraw(now){
       if(cpk != null){ ctx.fillStyle = gg; ctx.fillRect(px, gy, Math.max(0, gx(cpk) - px), 10); }
       for(const v of [1, 1.33]){ ctx.fillStyle = XL_C.RING; ctx.fillRect(gx(v) - 0.5, gy - 3, 1, 16); xlText(ctx, v, gx(v), gy + 25, XL_C.TX, 10, 'center'); }
       if(cp != null){ ctx.fillStyle = XL_C.RING; ctx.beginPath(); ctx.moveTo(gx(cp), gy - 1); ctx.lineTo(gx(cp) - 5, gy - 9); ctx.lineTo(gx(cp) + 5, gy - 9); ctx.closePath(); ctx.fill(); }
-      if(py + 92 < H) xlText(ctx, `Cpk ${cpk == null ? '-' : cpk.toFixed(2)}   ▾ Cp ${cp == null ? '-' : cp.toFixed(2)}`, px, gy + 40, XL_C.INKW, 12, 'left', 600);
+      if(py + 92 < H){
+        xlText(ctx, `Cpk ${cpk == null ? '-' : cpk.toFixed(2)}   ▾ Cp ${cp == null ? '-' : cp.toFixed(2)}`, px, gy + 40, XL_C.INKW, 12, 'left', 600);
+        if(d.cap.ghostN) xlText(ctx, `ไม่นับ ghost ${d.cap.ghostN.toLocaleString('en-US')} ชิ้น`, px + pw, gy + 40, XL_C.PINKT, 10.5, 'right', 600);
+      }
       xl.hits.push({ kpi:'cpk', x0:px - 2, x1:px + pw, y0:gy - 14, y1:gy + 46 });
 
       // ---- สถิติของช่วงที่เลือก (ย้ายมาจากการ์ด KPI เดิม) — กดเพื่อดูคำอธิบาย
@@ -2327,6 +2416,7 @@ initModalZoomControls();
   await initScalePicker();           // รู้ SCALE_ID ก่อน ค่อยไปโหลดข้อมูลของเครื่องนั้น
   await loadAlertSettings();         // โหลดเกณฑ์ Cp/Cpk สำหรับแจ้งเตือนจากหน้าตั้งค่า
   await refreshStatus();
+  await loadCurrentSession();        // รู้ก่อนว่ามีเอกสารรันอยู่ไหม — "ทั้งหมด" = ทั้งเอกสาร หรือ ทั้งกะ
   try{
     await loadHistory();
   }catch(err){

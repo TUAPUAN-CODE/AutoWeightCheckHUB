@@ -158,6 +158,33 @@
 </div>
 
 <div class="panel">
+  <h2>Ghost weight (น้ำหนักผิดปกติ) — ไม่นับใน Mean / Std Dev / Cp / Cpk</h2>
+  <div class="desc">
+    ชิ้นว่าง ชิ้นซ้อน หรือเครื่องอ่านพลาด (เช่น 0 g, 282 g) ไม่ใช่น้ำหนักที่เครื่องเติมจริง — ค่าเดียวที่ห่างมากทำให้ Std Dev พองขึ้นหลายเท่า และ Cp / Cpk ต่ำเกินจริง
+    ระบบจึงไม่นับชิ้นที่อยู่นอกช่วง <b>มัธยฐาน ± ค่าที่มากกว่าของ (เปอร์เซ็นต์ของมัธยฐาน, จำนวนเท่าของ σ)</b> (ใช้เกณฑ์เดียวกับใบ WEIGHT CHECK RECORD)
+    <b>ผ่าน / ไม่ผ่าน, Min / Max และข้อมูลในฐานข้อมูลยังนับ / เก็บทุกชิ้น</b> — หน้า Dashboard จะบอกว่าไม่นับกี่ชิ้น
+  </div>
+  <div class="field-row">
+    <label>ตัด Ghost weight</label>
+    <div><label style="font-weight:400;"><input type="checkbox" id="ghostEnabled" checked> เปิดใช้งาน (ปิด = คิด Cp / Cpk จากทุกชิ้นตามจริง)</label></div>
+  </div>
+  <div class="field-row">
+    <label>เปอร์เซ็นต์ของมัธยฐาน</label>
+    <div><div class="pair"><input type="number" step="1" min="1" max="100" id="ghostPct" value="15"><span>%</span></div>
+      <div class="hint">เช่น มัธยฐาน 88 g และ 15% → ตัดชิ้นที่ต่ำกว่า 74.8 หรือสูงกว่า 101.2 g (อย่างน้อย ±1 g)</div></div>
+  </div>
+  <div class="field-row">
+    <label>จำนวนเท่าของ σ</label>
+    <div><div class="pair"><input type="number" step="0.5" min="1" max="50" id="ghostSigma" value="8"><span>× σ (ประมาณจาก MAD)</span></div>
+      <div class="hint">ใช้ค่าที่กว้างกว่าระหว่างสองข้อนี้ — เครื่องที่กระจายกว้างจริงจะไม่ถูกตัดชิ้นปกติทิ้ง</div></div>
+  </div>
+  <div class="save-row">
+    <button class="btn primary" id="btnSaveGhost">บันทึกเกณฑ์ Ghost weight</button>
+    <span class="save-msg" id="saveGhostMsg"><svg class="i sm"><use href="assets/icons.svg#ok"></use></svg>บันทึกแล้ว</span>
+  </div>
+</div>
+
+<div class="panel">
   <h2>รหัสผ่านแก้ไขเวลาในหน้าประวัติ</h2>
   <div class="desc">ใช้ป้องกันการแก้ไขเวลาเริ่ม/หยุดของเอกสารเก่าในหน้า "ประวัติ" โดยไม่ตั้งใจ — รหัสเปลี่ยนเองทุกปี ไม่ต้องตั้งค่า</div>
   <div class="field-row">
@@ -213,6 +240,9 @@ async function loadSettings(){
     $('zoneRedRun').value = s['zone.redRun'] ?? '3';
     $('zoneYellowSound').checked = s['zone.yellowSound'] === 'true';
     $('zoneRedSound').checked = s['zone.redSound'] !== 'false';
+    $('ghostEnabled').checked = s['ghost.enabled'] !== 'false';
+    $('ghostPct').value = s['ghost.pct'] ?? '15';
+    $('ghostSigma').value = s['ghost.sigma'] ?? '8';
     renderZonePreview();
   }catch(err){
     alert('โหลดค่าตั้งค่าปัจจุบันไม่สำเร็จ (จะใช้ค่า default แทน): ' + err.message);
@@ -283,6 +313,22 @@ $('btnSaveZone').addEventListener('click', async () => {
     })});
     flashMsg('saveZoneMsg');
     renderZonePreview();
+  }catch(err){
+    alert('บันทึกไม่สำเร็จ: ' + err.message);
+  }
+});
+
+$('btnSaveGhost').addEventListener('click', async () => {
+  const pct = Math.min(100, Math.max(1, Number($('ghostPct').value) || 15));
+  const k = Math.min(50, Math.max(1, Number($('ghostSigma').value) || 8));
+  $('ghostPct').value = pct; $('ghostSigma').value = k;
+  try{
+    await api('/api/settings', { method:'PUT', body: JSON.stringify({
+      'ghost.enabled': $('ghostEnabled').checked ? 'true' : 'false',
+      'ghost.pct': String(pct),
+      'ghost.sigma': String(k),
+    })});
+    flashMsg('saveGhostMsg');
   }catch(err){
     alert('บันทึกไม่สำเร็จ: ' + err.message);
   }

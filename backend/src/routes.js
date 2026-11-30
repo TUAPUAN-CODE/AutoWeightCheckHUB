@@ -13,6 +13,7 @@ const router = express.Router();
 
 const MAX_LIMIT = 50000; // ปรับตามค่าที่ใช้งานจริงบน server (เดิม 10000)
 const SESSION_MAX_LIMIT = 200000; // ค่าน้ำหนักของเอกสาร 1 ใบ
+const SCOPE_MAX_LIMIT = 250000; // "ทั้งหมด" บน Dashboard (เอกสาร / กะ) — กะ 12 ชม. ที่ 170 ชิ้น/นาที ≈ 122,400 ชิ้น
 const MAX_BUCKETS = 6000; // จำนวนแท่งสูงสุดต่อการขอกราฟแบบรายช่วงเวลา
 
 function clampLimit(raw, fallback) {
@@ -342,6 +343,36 @@ router.get('/weights/range', async (req, res) => {
   );
 });
 
+// "ทั้งหมด" ของ Dashboard: ทุกชิ้นของเอกสาร (?sessionId=) หรือตั้งแต่เริ่มกะ (?from=) ของเครื่องเดียว
+// แบบย่อ rows = [[id, weight, time_stamp, session_id], …] — ชิ้นละ ~40 byte แทน ~95 byte (กะหนึ่งมีได้แสนกว่าชิ้น)
+router.get('/weights/scope', async (req, res) => {
+  const scaleId = parseScaleId(req.query.scaleId);
+  if (scaleId == null) return res.status(400).json({ error: 'ต้องระบุ scaleId' });
+  const sessionId = /^\d+$/.test(String(req.query.sessionId ?? '')) ? Number(req.query.sessionId) : null;
+  const from = sessionId == null ? new Date(req.query.from) : null;
+  if (sessionId == null && (!from || Number.isNaN(from.getTime()))) return res.status(400).json({ error: 'ต้องระบุ sessionId หรือ from' });
+  const n = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(n) && n > 0 ? Math.min(n, SCOPE_MAX_LIMIT) : SCOPE_MAX_LIMIT;
+  const compact = (rows, map) => rows.map(map).map((r) => [r.id, r.weight, r.time_stamp, r.session_id]);
+  const memory = () => {
+    const all = memoryForScale(scaleId, (r) => r.memoryHistory(config.memoryBufferSize))
+      .filter((r) => (sessionId != null ? Number(r.session_id) === sessionId : r.time_stamp >= from));
+    return all.slice(-limit);
+  };
+  if (config.dbEnabled) {
+    try {
+      const { rows, truncated } = await db.fetchScope({ scaleId, sessionId, from, limit, tableName: manager.tableFor(scaleId) });
+      return res.json({ source: 'db', count: rows.length, truncated, rows: compact(rows, mapDbRow) });
+    } catch (err) {
+      logger.error(`weights/scope DB failed, fallback memory: ${err.message}`);
+      const rows = memory();
+      return res.json({ source: 'memory', count: rows.length, truncated: false, rows: compact(rows, mapMemRow), db_error: err.message });
+    }
+  }
+  const rows = memory();
+  return res.json({ source: 'memory', count: rows.length, truncated: false, rows: compact(rows, mapMemRow) });
+});
+
 // ===================================================================== analytics (กราฟแบบรายช่วงเวลา)
 const UNIT_MS = { minute: 60e3, hour: 3600e3, day: 86400e3, month: 30 * 86400e3, year: 365 * 86400e3 };
 
@@ -426,7 +457,25 @@ router.get('/analytics/buckets', async (req, res) => {
 // ทุกเครื่อง: จำนวน / ผ่าน / ไม่ผ่าน (ตามสเปกของแต่ละเอกสาร) / Cp / Cpk รวมทั้งช่วง + แยกต่อวัน/สัปดาห์/เดือน/ปี
 const SUMMARY_PERIODS = ['day', 'week', 'month', 'year'];
 const SUMMARY_MAX_DAYS = 3 * 366 + 1;
-router.get('/summary/lines', async (req, res) => {
+// หน้าสรุปผลรีเฟรชสดทุกไม่กี่วินาที (หลายจอพร้อมกัน): เก็บคำตอบสั้นๆ 3 วินาทีต่อคำขอ — ข้อมูลช้ากว่าจริงไม่เกิน 3 วินาที แต่ DB ไม่ถูกถามซ้ำทุกจอ
+const SUMMARY_TTL_MS = 3000;
+const summaryCache = new Map();
+function summaryCached(req, res, next) {
+  const key = req.originalUrl;
+  const now = Date.now();
+  const hit = summaryCache.get(key);
+  if (hit && now - hit.at < SUMMARY_TTL_MS) return res.json(hit.body);
+  const send = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode === 200) {
+      summaryCache.set(key, { at: Date.now(), body });
+      if (summaryCache.size > 100) for (const [k, v] of summaryCache) if (Date.now() - v.at > SUMMARY_TTL_MS) summaryCache.delete(k);
+    }
+    return send(body);
+  };
+  return next();
+}
+router.get('/summary/lines', summaryCached, async (req, res) => {
   const period = SUMMARY_PERIODS.includes(req.query.period) ? req.query.period : 'day';
   const from = summary.parseDay(req.query.from);
   const to = summary.parseDay(req.query.to);

@@ -7,6 +7,8 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="assets/theme.css">
 <style>
+    .live-stamp{ display:inline-flex; align-items:center; font-size:12px; font-weight:600; color:var(--ok, #16a34a); white-space:nowrap; }
+    .live-stamp.down{ color:var(--limit, #dc2626); }
   .sm-date{display:flex; align-items:center; gap:6px; flex-wrap:wrap;}
   .sm-date input[type=date]{height:38px; width:170px;}
   .sec-head{display:flex; align-items:flex-end; justify-content:space-between; gap:10px 16px; flex-wrap:wrap; margin:26px 0 12px;}
@@ -121,7 +123,7 @@
     .sm-date input[type=date]{width:150px;}
   }
   @media print{
-    #appbar, .head-actions, .trend-tools, .lc-links{display:none !important;}
+    #appbar, .head-actions, .trend-tools, .lc-links, .live-stamp{display:none !important;}
     .lc{break-inside:avoid; box-shadow:none;}
   }
 </style>
@@ -142,6 +144,7 @@
         <button class="btn icon-only" id="btnNext" type="button" title="วันถัดไป" aria-label="วันถัดไป"><svg class="i"><use href="assets/icons.svg#arrow-right"></use></svg></button>
         <button class="btn" id="btnToday" type="button">วันนี้</button>
       </div>
+      <span class="live-stamp" id="liveStamp" style="display:none" aria-live="off"></span>
       <button class="btn" id="btnRefresh" type="button" title="โหลดใหม่"><svg class="i"><use href="assets/icons.svg#refresh"></use></svg>รีเฟรช</button>
       <button class="btn" id="btnCsv" type="button"><svg class="i"><use href="assets/icons.svg#file"></use></svg>CSV</button>
       <button class="btn" id="btnPrint" type="button"><svg class="i"><use href="assets/icons.svg#printer"></use></svg>พิมพ์</button>

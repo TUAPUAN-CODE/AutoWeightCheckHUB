@@ -569,9 +569,35 @@
   window.addEventListener('themechange', () => renderTrend());
 
   loadAll();
-  // วันนี้: อัปเดตเองทุก 60 วินาที (ไม่กระพริบ)
-  setInterval(() => {
-    if (document.hidden) return;
-    if (st.day.getTime() === startOfDay(new Date()).getTime()) loadAll({ quiet: true });
-  }, 60000);
+  // วันนี้ = real time: ตัวเลขของวันนี้ + สถานะเครื่องอัปเดตเองทุก 5 วินาที (ไม่กระพริบ ไม่ล้างหน้า)
+  // กราฟแนวโน้ม / heatmap (ช่วงยาว) โหลดใหม่ทุก 30 วินาที พอสำหรับค่าที่เปลี่ยนช้า
+  const LIVE_MS = 5000, TREND_MS = 30000;
+  let liveBusy = false, lastFull = Date.now();
+  const isToday = () => st.day.getTime() === startOfDay(new Date()).getTime();
+  const pad2 = (n) => String(n).padStart(2, '0');
+  function stamp(ok) {
+    const el = $('liveStamp'); if (!el) return;
+    const t = new Date();
+    el.className = 'live-stamp' + (ok ? '' : ' down');
+    el.textContent = ok ? `● อัปเดตสด ${pad2(t.getHours())}:${pad2(t.getMinutes())}:${pad2(t.getSeconds())}` : '● เชื่อมต่อไม่ได้ — ลองใหม่อัตโนมัติ';
+    el.style.display = '';
+  }
+  async function liveTick() {
+    if (document.hidden || liveBusy) return;
+    if (!isToday()) { const el = $('liveStamp'); if (el) el.style.display = 'none'; return; }
+    if (Date.now() - lastFull >= TREND_MS) { lastFull = Date.now(); await loadAll({ quiet: true }); stamp(true); return; }
+    liveBusy = true;
+    const my = seq, d = dayKey(st.day);
+    try {
+      const [dayData, status] = await Promise.all([api(`/api/summary/lines?from=${d}&to=${d}&period=day`), api('/api/status').catch(() => null)]);
+      if (my !== seq || !isToday()) return;        // เปลี่ยนวัน / โหลดเต็มทับระหว่างรอ
+      st.dayData = dayData; st.status = status;
+      renderOverview(); renderLines(); renderFocusSelect();
+      stamp(true);
+    } catch (err) { stamp(false); }
+    finally { liveBusy = false; }
+  }
+  setInterval(liveTick, LIVE_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) liveTick(); });
+  stamp(true);
 })();

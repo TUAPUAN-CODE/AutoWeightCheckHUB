@@ -261,6 +261,27 @@ async function fetchDaySegments(scaleId, from, to, tableName = null) {
 }
 
 /** ค่าน้ำหนักทั้งหมดของ 1 เอกสาร (session) เรียงเก่า->ใหม่ — ใช้วาดกราฟย้อนหลังของเอกสารนั้น */
+/**
+ * ทุกชิ้นของ "ทั้งหมด" บน Dashboard: ของเอกสาร (session_id) หรือตั้งแต่เวลาเริ่มกะ (from) — เครื่องเดียว
+ * ขอ limit + 1 แถว (ใหม่สุดก่อน) เพื่อรู้ว่าถูกตัดไหม แล้วคืนเรียงเก่า → ใหม่
+ */
+async function fetchScope({ scaleId, sessionId = null, from = null, limit, tableName = null }) {
+  const pool = await getPool();
+  const req = pool.request().input('scaleId', sql.Int, scaleId).input('limit', sql.Int, limit + 1);
+  const where = ['[scale_id] = @scaleId'];
+  if (sessionId != null) { req.input('sessionId', sql.BigInt, sessionId); where.push('[session_id] = @sessionId'); }
+  else { req.input('from', sql.DateTime, from); where.push('[time_stamp] >= @from'); }
+  const result = await req.query(
+    `SELECT TOP (@limit) [id], [weight], [time_stamp], [session_id]
+     FROM (${weightSource(tableName)}) AS w WHERE ${where.join(' AND ')}
+     ORDER BY [time_stamp] DESC, [id] DESC`
+  );
+  const rows = result.recordset;
+  const truncated = rows.length > limit;
+  if (truncated) rows.length = limit;
+  return { rows: rows.reverse(), truncated };
+}
+
 async function fetchWeightsBySession(sessionId, limit = 20000, tableName = null) {
   const pool = await getPool();
   const result = await pool
@@ -805,6 +826,7 @@ module.exports = {
   fetchSince,
   fetchRange,
   fetchWeightsBySession,
+  fetchScope,
   fetchBuckets,
   fetchDaySegments,
   listScales,

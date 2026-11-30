@@ -8,6 +8,7 @@
  */
 
 const path = require('path');
+const zlib = require('zlib');
 const express = require('express');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -42,6 +43,16 @@ app.use('/api', express.raw({ type: '*/*', limit: '1mb' }), async (req, res) => 
     const ct = upstream.headers.get('content-type');
     if (ct) res.set('content-type', ct);
     res.set('cache-control', 'no-store');
+    // คำตอบใหญ่ (ข้อมูลทั้งกะ / ทั้งเอกสาร หลาย MB) บีบอัดก่อนส่ง — JSON ตัวเลขเล็กลงราว 8–10 เท่า
+    if (body.length > 32 * 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+      zlib.gzip(body, { level: 6 }, (err, gz) => {
+        if (err) { res.send(body); return; }
+        res.set('content-encoding', 'gzip');
+        res.set('vary', 'accept-encoding');
+        res.send(gz);
+      });
+      return;
+    }
     res.send(body);
   } catch (err) {
     const reason = err.name === 'AbortError' ? 'backend timeout' : err.message;
