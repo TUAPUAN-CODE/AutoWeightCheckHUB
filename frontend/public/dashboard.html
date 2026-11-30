@@ -179,6 +179,26 @@
       <input id="dInspector" placeholder="ชื่อ-นามสกุล">
       <label>หมายเหตุ (Remark)</label>
       <input id="dRemark" placeholder="ไม่บังคับ">
+      <div id="dSpecBox" style="display:none; margin-top:14px; padding:10px 12px; border:1px solid var(--hairline); border-radius:12px; background:var(--surface-2);">
+        <div style="display:flex; align-items:flex-start; gap:10px; justify-content:space-between;">
+          <div id="dSpecText" style="font-size:13px; line-height:1.6;"></div>
+          <button type="button" class="btn small" id="dSpecEditBtn" style="display:none; white-space:nowrap;">แก้ไขค่านี้</button>
+        </div>
+        <div id="dSpecEdit" style="display:none; margin-top:10px;">
+          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px;">
+            <div><span class="hint">Target</span><input type="number" step="any" data-sk="nwTarget"></div>
+            <div><span class="hint">LCL</span><input type="number" step="any" data-sk="nwLCL"></div>
+            <div><span class="hint">LWL</span><input type="number" step="any" data-sk="nwLWL"></div>
+            <div><span class="hint">UWL</span><input type="number" step="any" data-sk="nwUWL"></div>
+            <div><span class="hint">UCL</span><input type="number" step="any" data-sk="nwUCL"></div>
+          </div>
+          <div class="hint" style="margin-top:6px;">ค่าที่แก้เก็บในเครื่อง (ไม่เขียนกลับ WGTCHR) ใช้กับรหัสนี้ต่อไปจนกว่าจะล้าง · ช่องที่ไม่แก้ใช้ค่าจากฐานข้อมูล</div>
+          <div style="display:flex; gap:8px; margin-top:8px;">
+            <button type="button" class="btn small primary" id="dSpecSave">บันทึกค่าที่แก้</button>
+            <button type="button" class="btn small" id="dSpecClear" style="display:none;">ล้างค่าที่แก้ (ใช้ค่าจากฐานข้อมูล)</button>
+          </div>
+        </div>
+      </div>
       <label>นับข้อมูลตั้งแต่เวลา <span class="hint">— ย้อนหลังได้ ดึงชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารเข้ามา</span></label>
       <input type="datetime-local" id="dStart" step="60">
       <label>ถึงเวลา <span class="hint">— เว้นว่าง = เอกสารยังเดินต่อ · ใส่ = เอกสารย้อนหลังที่จบแล้ว</span></label>
@@ -790,6 +810,71 @@ async function ensureGroupsForDoc(){
   return GROUPS_CACHE;
 }
 
+// ---------- ค่าควบคุมที่จะใช้กับเอกสารนี้ (ตามสวิตช์หน้า ตั้งค่า: เครื่อง | ฐานข้อมูล) + แก้ที่หน้านี้ได้ ----------
+let specPrev = null, specSeq = 0, specTimer = null, specSeed = null;
+const SPEC_SRC_TH = { machine:'จากเครื่อง (โปรแกรมที่เดินอยู่ตอนนี้)', site:'ที่ปรับหน้างาน', cache:'สำเนาในเครื่อง (ต่อ WGTCHR ไม่ได้)', database:'ฐานข้อมูล WGTCHR', none:'—' };
+const dProductCode = ()=>{
+  const raw = document.getElementById('dProduct').value.trim();
+  const m = DOC_PRODUCTS_CACHE.find(p => p.label === raw || p.code === raw);
+  return m ? m.code : raw.split(' — ')[0];
+};
+function renderSpecPreview(r){
+  const box = document.getElementById('dSpecBox'), txt = document.getElementById('dSpecText');
+  const sp = r.spec || {};
+  const has = sp.nwTarget != null || sp.nwUCL != null || sp.nwLCL != null;
+  const f = (v)=> v == null ? '–' : String(v);
+  box.style.display = '';
+  txt.innerHTML = (has
+      ? `<b>ค่าควบคุมที่จะใช้</b> <span class="hint">(${SPEC_SRC_TH[r.source] || r.source})</span><br>Target <b>${f(sp.nwTarget)}</b> g · LCL <b>${f(sp.nwLCL)}</b> – UCL <b>${f(sp.nwUCL)}</b>${sp.nwLWL != null || sp.nwUWL != null ? ` · LWL ${f(sp.nwLWL)} / UWL ${f(sp.nwUWL)}` : ''}`
+      : `<b>ไม่พบค่าควบคุมของรหัสนี้</b> <span class="hint">— เอกสารจะไม่มีค่าควบคุม (Dashboard ใช้ค่าตามเครื่อง) · กด "แก้ไขค่านี้" เพื่อกรอกเอง</span>`) +
+    (r.used === 'machine' ? `<br><span class="hint">โหมด "ใช้ค่าจากเครื่อง" — เปลี่ยนโหมดได้ที่หน้า ตั้งค่า</span>` : '') +
+    (r.notes || []).map(n => `<br><span style="color:var(--caution);">${n}</span>`).join('');
+  document.getElementById('dSpecEditBtn').style.display = r.used === 'machine' ? 'none' : '';
+  // ช่องแก้ไข: ค่าที่ใช้อยู่ตอนนี้ (ค่าที่ปรับไว้ก่อน ไม่งั้นค่าจากฐานข้อมูล) — ไม่เขียนทับสิ่งที่ผู้ใช้กำลังพิมพ์ในช่องที่เปิดแก้อยู่ (เฉพาะรหัสเดิม)
+  const editing = document.getElementById('dSpecEdit').style.display !== 'none' && specSeed === r.__code;
+  if(!editing){
+    document.querySelectorAll('#dSpecEdit input[data-sk]').forEach(el => { const v = (r.db || {})[el.dataset.sk]; const sv = (r.site || {})[el.dataset.sk]; el.value = sv != null ? sv : (v != null ? v : ''); });
+    specSeed = r.__code;
+  }
+  document.getElementById('dSpecClear').style.display = r.site ? '' : 'none';
+}
+async function refreshSpecPreview(){
+  const code = dProductCode();
+  const box = document.getElementById('dSpecBox');
+  if(!code || SCALE_ID == null){ box.style.display = 'none'; specPrev = null; return; }
+  const my = ++specSeq;
+  try{
+    const r = await api(`/api/specs/resolve?scaleId=${SCALE_ID}&productCode=${encodeURIComponent(code)}`);
+    if(my !== specSeq) return;
+    specPrev = { ...r, code };
+    r.__code = code;
+    renderSpecPreview(r);
+  }catch(err){ if(my === specSeq){ specPrev = null; box.style.display = 'none'; } }
+}
+document.getElementById('dProduct').addEventListener('input', () => { clearTimeout(specTimer); specTimer = setTimeout(() => void refreshSpecPreview(), 350); });
+document.getElementById('dProduct').addEventListener('change', () => { if(!specPrev || specPrev.code !== dProductCode()) void refreshSpecPreview(); });
+document.getElementById('dSpecEditBtn').addEventListener('click', () => { const e = document.getElementById('dSpecEdit'); e.style.display = e.style.display === 'none' ? '' : 'none'; });
+document.getElementById('dSpecSave').addEventListener('click', async () => {
+  if(!specPrev) return;
+  const fields = {};
+  document.querySelectorAll('#dSpecEdit input[data-sk]').forEach(el => {
+    if(el.value === '') return;
+    const k = el.dataset.sk, dbv = (specPrev.db || {})[k], hadSite = specPrev.site && specPrev.site[k] != null;
+    if(hadSite || dbv == null || Number(el.value) !== Number(dbv)) fields[k] = Number(el.value);
+  });
+  const err = document.getElementById('startDocErr');
+  if(!Object.keys(fields).length){ err.textContent = 'ยังไม่ได้แก้ค่าไหน'; return; }
+  try{
+    await api('/api/specs/product', { method:'PUT', body: JSON.stringify({ code: specPrev.code, fields, updatedBy: document.getElementById('dInspector').value.trim() }) });
+    err.textContent = ''; document.getElementById('dSpecEdit').style.display = 'none'; await refreshSpecPreview();
+  }catch(e){ err.textContent = e.message; }
+});
+document.getElementById('dSpecClear').addEventListener('click', async () => {
+  if(!specPrev) return;
+  try{ await api(`/api/specs/product?code=${encodeURIComponent(specPrev.code)}`, { method:'DELETE' }); document.getElementById('dSpecEdit').style.display = 'none'; await refreshSpecPreview(); }
+  catch(e){ document.getElementById('startDocErr').textContent = e.message; }
+});
+
 /** ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสาร ในช่วงเวลาที่เลือก — บอกก่อนกดเริ่ม และปุ่มลัดตั้งเวลาเริ่ม */
 let claimSeq = 0;
 async function refreshClaimInfo(){
@@ -832,6 +917,7 @@ document.getElementById('btnStartDoc').addEventListener('click', async () => {
   document.getElementById('startDocErr').textContent = '';
   document.getElementById('dStart').value = toDatetimeLocal(new Date()).slice(0, 16);
   document.getElementById('dEnd').value = '';
+  document.getElementById('dSpecBox').style.display = 'none'; document.getElementById('dSpecEdit').style.display = 'none'; specPrev = null; specSeed = null;
   void offerUnclaimedShortcut();
   document.getElementById('dInspector').value = '';
   document.getElementById('dRemark').value = '';

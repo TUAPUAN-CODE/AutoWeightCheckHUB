@@ -37,6 +37,23 @@
   .zone-example{font-size:12.5px; color:var(--ink-2); margin-top:8px; line-height:1.6;}
   .scale-row{display:flex; align-items:center; gap:8px; padding:8px 0; font-size:13.5px; border-bottom:1px solid var(--hairline-2);}
   .scale-row:last-child{border-bottom:none;}
+  .spec-opt{display:flex; gap:12px; align-items:flex-start; padding:12px 14px; border:1px solid var(--hairline); border-radius:12px; cursor:pointer; margin-bottom:10px;}
+  .spec-opt:has(input:checked){border-color:var(--blue-500, #1552F0); background:var(--surface-2);}
+  .spec-opt input{margin-top:4px;}
+  .spec-opt small{display:block; color:var(--ink-3); font-size:12.5px; margin-top:3px; line-height:1.55; font-weight:400;}
+  .spec-status{font-size:12.5px; color:var(--ink-2); line-height:1.7; margin-bottom:12px;}
+  .spec-status .ok{color:var(--good); font-weight:600;} .spec-status .bad{color:var(--bad); font-weight:600;}
+  .spec-table{width:100%; max-width:640px; border-collapse:separate; border-spacing:0; border:1px solid var(--hairline); border-radius:12px; overflow:hidden; font-size:13px; margin-top:6px;}
+  .spec-table th{text-align:left; padding:8px 12px; background:var(--surface-2); border-bottom:1px solid var(--hairline); font-size:12px; font-weight:600; color:var(--ink-2);}
+  .spec-table td{padding:6px 12px; border-bottom:1px solid var(--hairline-2);}
+  .spec-table tr:last-child td{border-bottom:none;}
+  .spec-table td.dbv{color:var(--ink-2); font-variant-numeric:tabular-nums;}
+  .spec-table input{width:110px;}
+  .spec-table tr.grp td{background:var(--surface-2); font-weight:700; font-size:12px; color:var(--ink-2);}
+  .spec-table input.changed{border-color:var(--orange-500, #f59e0b);}
+  .spec-ov{margin-top:18px;}
+  .spec-ov .row{display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--hairline-2); font-size:13px; flex-wrap:wrap;}
+  .spec-ov .row:last-child{border-bottom:none;}
   @media (max-width:560px){ .settings{grid-template-columns:1fr;} .field-row{grid-template-columns:1fr; gap:6px;} }
 </style>
 </head>
@@ -53,6 +70,51 @@
 </div>
 
 <div class="settings">
+<div class="panel" id="specPanel" style="grid-column:1/-1;">
+  <h2>ค่าควบคุม (Spec) ที่ใช้ตอนกดเริ่มเอกสาร</h2>
+  <div class="desc">
+    เลือกว่าเอกสารใหม่จะใช้ค่าควบคุม (Target / UCL / LCL …) จากที่ไหน — ค่าถูกบันทึกลงเอกสารตอนกด "เริ่ม" แล้วใช้กับกราฟ, % ผ่าน,
+    การแจ้งเตือน และใบ PDF ของเอกสารนั้น · ไม่มีเอกสาร = Dashboard ใช้ค่าตามโปรแกรมบนเครื่อง checkweigher
+  </div>
+  <label class="spec-opt"><input type="radio" name="specSource" value="machine">
+    <span><b>1. ใช้ค่าที่กำหนดจากเครื่อง</b>
+      <small>Target และช่วงผ่าน (Lo–Hi) ของโปรแกรมที่เครื่อง checkweigher เดินอยู่ ณ ตอนกดเริ่ม · เครื่องที่ไม่มีค่าให้อ่าน (เช่น Spout) ใช้ค่าจากฐานข้อมูลแทน</small></span></label>
+  <label class="spec-opt"><input type="radio" name="specSource" value="database">
+    <span><b>2. ใช้ค่าที่ดึงจากฐานข้อมูล</b>
+      <small>ใช้ค่าที่ปรับที่หน้าเว็บก่อน (ข้อ 2.1) · ถ้าไม่ได้ปรับ ใช้ค่าจากฐานข้อมูล ITC.SCC.IVDB.WGTCHR เหมือนเดิม ·
+        เก็บสำเนารหัสสินค้า + ค่าควบคุมไว้ในเครื่อง ต่อ WGTCHR ไม่ได้ก็ยังเริ่มเอกสารต่อได้</small></span></label>
+  <div class="save-row" style="margin-top:6px;">
+    <button class="btn primary" id="btnSaveSpecSource" type="button">บันทึก</button>
+    <span class="save-msg" id="saveSpecMsg"><svg class="i sm"><use href="assets/icons.svg#ok"></use></svg>บันทึกแล้ว</span>
+  </div>
+
+  <h3 style="margin:24px 0 6px; font-size:14.5px; font-weight:700;">2.1 ปรับค่าควบคุมรายสินค้า (Product Code) ที่หน้าเว็บ</h3>
+  <div class="desc" style="margin-bottom:10px;">
+    เผื่อค่าจากฐานข้อมูลผิด — ปรับเฉพาะช่องที่ต้องแก้ ค่าที่ปรับเก็บในเครื่อง (ไม่เขียนกลับ WGTCHR) และมีผลกับเอกสารที่เริ่มหลังจากนี้ · ช่องที่ไม่ได้ปรับใช้ค่าจาก WGTCHR ต่อไป
+    (ปรับได้จากหน้าต่าง "เริ่มเอกสาร" ที่ Dashboard ด้วย)
+  </div>
+  <div class="spec-status" id="specStatus">กำลังตรวจสถานะ…</div>
+  <div class="pair" style="margin-bottom:6px;">
+    <input id="specCode" list="specCodeList" placeholder="พิมพ์ Product Code" autocomplete="off" style="width:280px;">
+    <datalist id="specCodeList"></datalist>
+    <button class="btn" id="btnSpecLoad" type="button">เปิดค่า</button>
+    <button class="btn small" id="btnSpecSync" type="button" title="ดึงรหัสสินค้าและค่าควบคุมทั้งหมดจาก WGTCHR มาเก็บสำเนาในเครื่อง (ค่าที่ปรับหน้างานไม่ถูกแตะ)">ดึงรหัสและค่าควบคุมจาก WGTCHR มาเก็บในเครื่อง</button>
+  </div>
+  <div id="specEditor" style="display:none;">
+    <table class="spec-table">
+      <thead><tr><th>ช่อง</th><th>ค่าจากฐานข้อมูล</th><th>ค่าที่ปรับหน้างาน (เว้นว่าง = ไม่ปรับ)</th></tr></thead>
+      <tbody id="specRows"></tbody>
+    </table>
+    <div class="hint" id="specNote" style="margin-top:6px;"></div>
+    <div class="save-row" style="margin-top:12px;">
+      <button class="btn primary" id="btnSpecSave" type="button">บันทึกค่าที่ปรับ</button>
+      <button class="btn" id="btnSpecClear" type="button">ล้างค่าที่ปรับ (กลับไปใช้ค่าจากฐานข้อมูล)</button>
+      <span class="save-msg" id="saveSpecProdMsg"><svg class="i sm"><use href="assets/icons.svg#ok"></use></svg>บันทึกแล้ว</span>
+    </div>
+  </div>
+  <div class="spec-ov" id="specOverrides"></div>
+</div>
+
 <div class="panel">
   <h2>เกณฑ์แจ้งเตือนความสามารถกระบวนการ (Cp / Cpk / Ppk)</h2>
   <div class="desc">
@@ -333,6 +395,119 @@ $('btnSaveGhost').addEventListener('click', async () => {
     alert('บันทึกไม่สำเร็จ: ' + err.message);
   }
 });
+
+// ---------------- ค่าควบคุม (Spec): ที่มา + ปรับรายสินค้า ----------------
+const SPEC_ROWS = [
+  ['FW (น้ำหนักบรรจุ)', null],
+  ['Target', 'fwTarget'], ['UCL', 'fwUCL'], ['UWL', 'fwUWL'], ['LWL', 'fwLWL'], ['LCL', 'fwLCL'],
+  ['NW (น้ำหนักสุทธิ) — ค่าที่ Dashboard / ใบ PDF ใช้', null],
+  ['Target', 'nwTarget'], ['UCL', 'nwUCL'], ['UWL', 'nwUWL'], ['LWL', 'nwLWL'], ['LCL', 'nwLCL'],
+];
+let specCur = null;
+const fmtTime = (iso) => iso ? iso.replace('T', ' ').slice(0, 16) : '-';
+const escHtml = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+
+async function loadSpecStatus(){
+  try{
+    const st = await api('/api/specs/status');
+    document.querySelectorAll('input[name=specSource]').forEach((r) => { r.checked = r.value === st.mode; });
+    const w = st.wgtchr || {}, l = st.local || {};
+    $('specStatus').innerHTML =
+      `ฐานข้อมูล WGTCHR: ${!w.enabled ? '<span class="bad">ยังไม่ได้ตั้งค่า (DB_SERVER_WC)</span>' : w.reachable ? '<span class="ok">ต่อได้ ✓</span>' : `<span class="bad">ต่อไม่ได้ ✗</span> (${escHtml(w.error || '')}) — ใช้สำเนาในเครื่อง`}` +
+      ` · สำเนาในเครื่อง ${l.error ? `<span class="bad">${escHtml(l.error)}</span>` : `<b>${(l.copied || 0).toLocaleString('en-US')}</b> รหัส${l.last_sync ? ` (ดึงล่าสุด ${fmtTime(l.last_sync)})` : ' — ยังไม่ได้ดึง กด "ดึงรหัสและค่าควบคุมจาก WGTCHR"'}`}` +
+      ` · ปรับหน้างานแล้ว <b>${(l.adjusted || 0).toLocaleString('en-US')}</b> รหัส`;
+  }catch(err){ $('specStatus').textContent = 'ตรวจสถานะไม่ได้: ' + err.message; }
+}
+
+async function loadSpecOverrides(){
+  try{
+    const { rows } = await api('/api/specs/overrides');
+    $('specOverrides').innerHTML = rows.length
+      ? `<div class="label" style="margin-bottom:4px;">สินค้าที่ปรับค่าหน้างานไว้ (${rows.length})</div>` + rows.map((r) =>
+          `<div class="row"><b>${escHtml(r.code)}</b><span class="hint">${escHtml(Object.entries(r.site).map(([k, v]) => `${k} ${v}`).join(' · '))}</span>` +
+          `<span class="hint">${r.updated_by ? escHtml(r.updated_by) + ' · ' : ''}${fmtTime(r.updated_at)}</span>` +
+          `<button class="btn small" type="button" data-open="${escHtml(r.code)}">แก้ไข</button> <button class="btn small" type="button" data-clear="${escHtml(r.code)}">ล้าง</button></div>`).join('')
+      : '';
+  }catch(err){ $('specOverrides').textContent = ''; }
+}
+
+function renderSpecEditor(d){
+  specCur = d;
+  $('specEditor').style.display = '';
+  $('specCode').value = d.code;
+  $('specRows').innerHTML = SPEC_ROWS.map(([label, key]) => {
+    if(!key) return `<tr class="grp"><td colspan="3">${label}</td></tr>`;
+    const dbv = d.db && d.db[key] != null ? d.db[key] : '';
+    const sv = d.site && d.site[key] != null ? d.site[key] : '';
+    return `<tr><td>${label}</td><td class="dbv">${dbv === '' ? '–' : dbv}</td><td><input type="number" step="any" data-k="${key}" value="${sv}" placeholder="${dbv === '' ? '' : dbv}"></td></tr>`;
+  }).join('');
+  $('specNote').textContent = (d.db ? `ข้อมูลฐานข้อมูล: ${d.db.PackageName || ''}${d.db.Customer ? ' · ' + d.db.Customer : ''}${d.db_cached ? ' (สำเนาในเครื่อง — ต่อ WGTCHR ไม่ได้)' : ''}` : 'ไม่พบรหัสนี้ในฐานข้อมูล WGTCHR — กรอกค่าเองได้ (ค่าเก็บในเครื่อง)') +
+    (d.site_updated_at ? ` · ปรับล่าสุด ${fmtTime(d.site_updated_at)}${d.site_updated_by ? ' โดย ' + d.site_updated_by : ''}` : '');
+  $('btnSpecClear').style.display = d.site ? '' : 'none';
+}
+async function openSpecProduct(code){
+  const c = String(code || '').trim();
+  if(!c){ alert('พิมพ์ Product Code ก่อน'); return; }
+  try{ renderSpecEditor(await api(`/api/specs/product?code=${encodeURIComponent(c)}`)); }
+  catch(err){ alert('เปิดค่าไม่สำเร็จ: ' + err.message); }
+}
+
+$('btnSaveSpecSource').addEventListener('click', async () => {
+  const v = (document.querySelector('input[name=specSource]:checked') || {}).value;
+  if(!v){ alert('เลือกที่มาของค่าควบคุมก่อน'); return; }
+  try{ await api('/api/settings', { method:'PUT', body: JSON.stringify({ 'spec.source': v }) }); flashMsg('saveSpecMsg'); }
+  catch(err){ alert('บันทึกไม่สำเร็จ: ' + err.message); }
+});
+$('btnSpecLoad').addEventListener('click', () => void openSpecProduct($('specCode').value));
+$('specCode').addEventListener('keydown', (e) => { if(e.key === 'Enter') void openSpecProduct($('specCode').value); });
+let specSearchT = null;
+$('specCode').addEventListener('input', () => {
+  clearTimeout(specSearchT);
+  specSearchT = setTimeout(async () => {
+    const q = $('specCode').value.trim();
+    if(q.length < 2) return;
+    try{ const { rows } = await api(`/api/specs/search?q=${encodeURIComponent(q)}`); $('specCodeList').innerHTML = rows.map((r) => `<option value="${escHtml(r.code)}">${r.adjusted ? 'ปรับหน้างานแล้ว' : escHtml(r.group || '')}</option>`).join(''); }catch(err){ /* พิมพ์รหัสเองได้ */ }
+  }, 250);
+});
+$('btnSpecSync').addEventListener('click', async () => {
+  const btn = $('btnSpecSync'); btn.disabled = true; const t0 = btn.textContent; btn.textContent = 'กำลังดึง…';
+  try{ const r = await api('/api/specs/sync', { method:'POST', body: JSON.stringify({}) }); alert(`ดึงมาเก็บในเครื่องแล้ว ${r.count.toLocaleString('en-US')} รหัส`); await loadSpecStatus(); }
+  catch(err){ alert(err.message); }
+  finally{ btn.disabled = false; btn.textContent = t0; }
+});
+$('specRows').addEventListener('input', (e) => {
+  const el = e.target; if(!el.dataset || !el.dataset.k) return;
+  const dbv = specCur && specCur.db ? specCur.db[el.dataset.k] : null;
+  el.classList.toggle('changed', el.value !== '' && Number(el.value) !== Number(dbv));
+});
+$('btnSpecSave').addEventListener('click', async () => {
+  if(!specCur) return;
+  const fields = {};
+  $('specRows').querySelectorAll('input[data-k]').forEach((el) => {
+    if(el.value === '') return;
+    const k = el.dataset.k, dbv = specCur.db ? specCur.db[k] : null, hadSite = specCur.site && specCur.site[k] != null;
+    if(hadSite || dbv == null || Number(el.value) !== Number(dbv)) fields[k] = Number(el.value);      // เก็บเฉพาะช่องที่ต่างจากฐานข้อมูล (หรือเคยปรับไว้)
+  });
+  if(!Object.keys(fields).length){ alert('ยังไม่ได้แก้ช่องไหน — กรอกค่าที่ต้องการในช่อง "ค่าที่ปรับหน้างาน"'); return; }
+  try{
+    await api('/api/specs/product', { method:'PUT', body: JSON.stringify({ code: specCur.code, fields, updatedBy: '' }) });
+    flashMsg('saveSpecProdMsg'); await openSpecProduct(specCur.code); await loadSpecOverrides(); await loadSpecStatus();
+  }catch(err){ alert('บันทึกไม่สำเร็จ: ' + err.message); }
+});
+$('btnSpecClear').addEventListener('click', async () => {
+  if(!specCur || !confirm(`ล้างค่าที่ปรับของ ${specCur.code} แล้วกลับไปใช้ค่าจากฐานข้อมูล?`)) return;
+  try{ await api(`/api/specs/product?code=${encodeURIComponent(specCur.code)}`, { method:'DELETE' }); await openSpecProduct(specCur.code); await loadSpecOverrides(); await loadSpecStatus(); }
+  catch(err){ alert('ล้างไม่สำเร็จ: ' + err.message); }
+});
+$('specOverrides').addEventListener('click', async (e) => {
+  const o = e.target.closest('[data-open]'), c = e.target.closest('[data-clear]');
+  if(o){ await openSpecProduct(o.dataset.open); window.scrollTo({ top: $('specPanel').offsetTop, behavior:'smooth' }); }
+  if(c && confirm(`ล้างค่าที่ปรับของ ${c.dataset.clear} แล้วกลับไปใช้ค่าจากฐานข้อมูล?`)){
+    try{ await api(`/api/specs/product?code=${encodeURIComponent(c.dataset.clear)}`, { method:'DELETE' }); await loadSpecOverrides(); await loadSpecStatus(); }
+    catch(err){ alert('ล้างไม่สำเร็จ: ' + err.message); }
+  }
+});
+void loadSpecStatus(); void loadSpecOverrides();
 
 $('historyPassword').value = `Itc#${new Date().getFullYear()}`;
 

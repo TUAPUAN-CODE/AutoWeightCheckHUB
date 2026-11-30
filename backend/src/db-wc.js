@@ -103,6 +103,13 @@ async function getProductsByGroup(groupCode) {
   return result.recordset;
 }
 
+/** ทุก ProductCode (+spec) — ใช้ดึงสำเนามาเก็บในเครื่อง (ตั้งค่า → ซิงก์) */
+async function getAllProducts() {
+  const pool = await getPool();
+  const result = await pool.request().query(`${BASE_QUERY} WHERE c.ProductCode IS NOT NULL AND c.ProductCode <> '' ORDER BY c.ProductCode`);
+  return result.recordset;
+}
+
 /** spec ของ ProductCode เดี่ยว ๆ — ใช้ตอนกด "เริ่ม" เพื่อ snapshot ค่า spec ลง session */
 async function getProduct(productCode) {
   const pool = await getPool();
@@ -119,4 +126,4 @@ async function ping() {
   return true;
 }
 
-module.exports = { getGroups, getProductsByGroup, getProduct, ping };
+module.exports = { getGroups, getProductsByGroup, getProduct, getAllProducts, ping };

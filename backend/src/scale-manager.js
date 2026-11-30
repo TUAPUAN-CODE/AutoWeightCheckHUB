@@ -1,7 +1,7 @@
 'use strict';
 
 const db = require('./db');
-const dbWc = require('./db-wc');
+const specSource = require('./spec-source');
 const logger = require('./logger');
 const shift = require('./shift');
 const ScaleReader = require('./scale-reader');
@@ -154,12 +154,16 @@ class ScaleManager {
     }
     if (!endTime && reader.activeSessionId) throw new Error('เครื่องนี้มีเอกสารที่กำลังทำงานอยู่แล้ว กรุณากดหยุดก่อน');
 
+    // ค่าควบคุมของเอกสาร (snapshot ตอนกดเริ่ม): ตามสวิตช์ในหน้า ตั้งค่า — จากเครื่อง | จากฐานข้อมูล (ค่าที่ปรับหน้างานก่อน แล้ว WGTCHR)
     let spec = {};
+    let specInfo = null;
     try {
-      const product = await dbWc.getProduct(productCode);
-      if (product) spec = product;
+      const cw = typeof reader.snapshot === 'function' ? (reader.snapshot().cw || null) : null;
+      specInfo = await specSource.resolve({ productCode, machine: cw && cw.limits ? cw.limits : null });
+      spec = specInfo.spec || {};
+      for (const n of specInfo.notes) logger.warn(`[spec] ${productCode}: ${n}`);
     } catch (err) {
-      logger.warn(`ดึง spec จาก DB(WC) ไม่ได้ (จะเริ่มเอกสารต่อโดยไม่มี spec snapshot): ${err.message}`);
+      logger.warn(`หาค่าควบคุมไม่ได้ (จะเริ่มเอกสารต่อโดยไม่มี spec snapshot): ${err.message}`);
     }
 
     const { shift: sh, reportDate } = shift.classify(startTime);
@@ -195,7 +199,7 @@ class ScaleManager {
       }
     }
     const session = await db.getSession(sessionId);
-    return Object.assign(session, { claimed });
+    return Object.assign(session, { claimed, spec_source: specInfo ? specInfo.source : null, spec_notes: specInfo ? specInfo.notes : [] });
   }
 
   /** กด "หยุด" — ปิดเอกสาร คำนวณสรุปผล */

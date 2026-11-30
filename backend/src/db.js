@@ -690,6 +690,123 @@ async function setSettings(map) {
   return getSettings();
 }
 
+// ============================================================== ProductSpecs (สำเนาค่าควบคุมในเครื่อง + ค่าที่ปรับหน้างาน)
+// db_json = สำเนาจาก WGTCHR · site_json = ค่าที่ผู้ใช้ปรับที่หน้าเว็บ (เฉพาะช่องที่แก้) — ดู sql/migrate_v9_product_specs.sql
+let specTableReady = false;
+async function ensureProductSpecs() {
+  if (specTableReady) return;
+  const pool = await getPool();
+  try {
+    await pool.request().query(`
+      IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'ProductSpecs' AND schema_id = SCHEMA_ID('dbo'))
+      BEGIN
+        CREATE TABLE [dbo].[ProductSpecs] (
+          [product_code] NVARCHAR(100) NOT NULL, [group_code] NVARCHAR(100) NULL,
+          [db_json] NVARCHAR(MAX) NULL, [db_synced_at] DATETIME NULL,
+          [site_json] NVARCHAR(MAX) NULL, [site_updated_at] DATETIME NULL, [site_updated_by] NVARCHAR(100) NULL,
+          CONSTRAINT PK_ProductSpecs PRIMARY KEY CLUSTERED ([product_code] ASC));
+        CREATE INDEX IX_ProductSpecs_group ON [dbo].[ProductSpecs] ([group_code]);
+      END`);
+    specTableReady = true;
+  } catch (err) {
+    throw new Error(`สร้างตาราง ProductSpecs ไม่ได้ (${err.message}) — รัน backend/sql/migrate_v9_product_specs.sql ด้วยบัญชีที่มีสิทธิ์ CREATE TABLE`);
+  }
+}
+
+async function getProductSpecRow(code) {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().input('code', sql.NVarChar(100), code)
+    .query('SELECT * FROM [dbo].[ProductSpecs] WHERE [product_code] = @code');
+  return r.recordset[0] || null;
+}
+
+/** ใส่/อัปเดตสำเนาจาก WGTCHR (ไม่แตะค่าที่ปรับหน้างาน) — rows = [{ code, group, json }] */
+async function upsertProductSpecDb(rows) {
+  if (!rows.length) return 0;
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const tx = new sql.Transaction(pool);
+  await tx.begin();
+  try {
+    const ps = new sql.PreparedStatement(tx);
+    ps.input('code', sql.NVarChar(100)).input('grp', sql.NVarChar(100)).input('json', sql.NVarChar(sql.MAX));
+    await ps.prepare(`
+      MERGE [dbo].[ProductSpecs] AS t USING (SELECT @code AS product_code) AS s ON t.[product_code] = s.product_code
+      WHEN MATCHED THEN UPDATE SET [group_code] = @grp, [db_json] = @json, [db_synced_at] = GETDATE()
+      WHEN NOT MATCHED THEN INSERT ([product_code], [group_code], [db_json], [db_synced_at]) VALUES (@code, @grp, @json, GETDATE());`);
+    for (const r of rows) await ps.execute({ code: r.code, grp: r.group ?? null, json: r.json });
+    await ps.unprepare();
+    await tx.commit();
+  } catch (err) {
+    await tx.rollback().catch(() => {});
+    throw err;
+  }
+  return rows.length;
+}
+
+async function saveProductSpecSite(code, groupCode, json, by) {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  await pool.request()
+    .input('code', sql.NVarChar(100), code).input('grp', sql.NVarChar(100), groupCode ?? null)
+    .input('json', sql.NVarChar(sql.MAX), json).input('by', sql.NVarChar(100), by ?? null)
+    .query(`
+      MERGE [dbo].[ProductSpecs] AS t USING (SELECT @code AS product_code) AS s ON t.[product_code] = s.product_code
+      WHEN MATCHED THEN UPDATE SET [site_json] = @json, [site_updated_at] = GETDATE(), [site_updated_by] = @by,
+                                   [group_code] = COALESCE([group_code], @grp)
+      WHEN NOT MATCHED THEN INSERT ([product_code], [group_code], [site_json], [site_updated_at], [site_updated_by])
+                            VALUES (@code, @grp, @json, GETDATE(), @by);`);
+}
+
+/** ล้างค่าที่ปรับหน้างาน (กลับไปใช้ค่าจาก WGTCHR) */
+async function clearProductSpecSite(code) {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  await pool.request().input('code', sql.NVarChar(100), code).query(`
+    UPDATE [dbo].[ProductSpecs] SET [site_json] = NULL, [site_updated_at] = NULL, [site_updated_by] = NULL WHERE [product_code] = @code;
+    DELETE FROM [dbo].[ProductSpecs] WHERE [product_code] = @code AND [db_json] IS NULL AND [site_json] IS NULL;`);
+}
+
+async function listProductSpecOverrides() {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().query(
+    'SELECT [product_code],[group_code],[db_json],[site_json],[site_updated_at],[site_updated_by] FROM [dbo].[ProductSpecs] WHERE [site_json] IS NOT NULL ORDER BY [product_code]');
+  return r.recordset;
+}
+
+async function searchProductSpecs(q, limit = 50) {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().input('q', sql.NVarChar(100), `%${q}%`).input('n', sql.Int, limit)
+    .query('SELECT TOP (@n) [product_code],[group_code],[db_json],[site_json] FROM [dbo].[ProductSpecs] WHERE [product_code] LIKE @q OR [group_code] LIKE @q ORDER BY [product_code]');
+  return r.recordset;
+}
+
+async function listProductSpecGroups() {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().query("SELECT DISTINCT [group_code] FROM [dbo].[ProductSpecs] WHERE [group_code] IS NOT NULL AND [group_code] <> '' AND [db_json] IS NOT NULL ORDER BY [group_code]");
+  return r.recordset.map((x) => x.group_code);
+}
+
+async function listProductSpecsByGroup(group) {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().input('g', sql.NVarChar(100), group)
+    .query('SELECT [product_code],[group_code],[db_json],[site_json] FROM [dbo].[ProductSpecs] WHERE [group_code] = @g AND [db_json] IS NOT NULL ORDER BY [product_code]');
+  return r.recordset;
+}
+
+async function productSpecsSummary() {
+  await ensureProductSpecs();
+  const pool = await getPool();
+  const r = await pool.request().query(
+    'SELECT COUNT(*) AS total, SUM(CASE WHEN [db_json] IS NOT NULL THEN 1 ELSE 0 END) AS copied, SUM(CASE WHEN [site_json] IS NOT NULL THEN 1 ELSE 0 END) AS adjusted, MAX([db_synced_at]) AS last_sync FROM [dbo].[ProductSpecs]');
+  return r.recordset[0];
+}
+
 // ============================================================== Checkweigher (OPC UA)
 async function insertCwPiece(p) {
   const pool = await getPool();
@@ -864,6 +981,15 @@ module.exports = {
   fetchWeightsBySession,
   fetchScopeStats,
   claimUnassignedPieces,
+  getProductSpecRow,
+  upsertProductSpecDb,
+  saveProductSpecSite,
+  clearProductSpecSite,
+  listProductSpecOverrides,
+  searchProductSpecs,
+  listProductSpecGroups,
+  listProductSpecsByGroup,
+  productSpecsSummary,
   fetchBuckets,
   fetchDaySegments,
   listScales,

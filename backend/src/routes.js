@@ -4,6 +4,7 @@ const express = require('express');
 const config = require('./config');
 const db = require('./db');
 const dbWc = require('./db-wc');
+const specSource = require('./spec-source');
 const manager = require('./scale-manager');
 const shift = require('./shift');
 const logger = require('./logger');
@@ -159,11 +160,16 @@ router.delete('/scales/:id', requireIntParam('id'), async (req, res) => {
 });
 
 // ============================================================ codes (DB ตัวที่ 2)
+// ต่อ WGTCHR ไม่ได้ → ใช้สำเนาที่เก็บในเครื่อง (ตั้งค่า → ซิงก์) ให้เริ่มเอกสารต่อได้
 router.get('/codes/groups', async (_req, res) => {
   try {
     const groups = await dbWc.getGroups();
     res.json({ groups });
   } catch (err) {
+    try {
+      const groups = await db.listProductSpecGroups();
+      if (groups.length) return res.json({ groups, source: 'local' });
+    } catch (_e) { /* ไม่มีสำเนา */ }
     res.status(502).json({ error: `ดึง GroupCode ไม่ได้: ${err.message}` });
   }
 });
@@ -175,7 +181,113 @@ router.get('/codes/products', async (req, res) => {
     const products = await dbWc.getProductsByGroup(group);
     res.json({ products });
   } catch (err) {
+    try {
+      const rows = await db.listProductSpecsByGroup(group);
+      if (rows.length) return res.json({ products: rows.map(specSource.localRecord), source: 'local' });
+    } catch (_e) { /* ไม่มีสำเนา */ }
     res.status(502).json({ error: `ดึง ProductCode ไม่ได้: ${err.message}` });
+  }
+});
+
+// ================================================================= ค่าควบคุม (spec) — ที่มาของค่า + แก้ที่หน้าเว็บ
+// หน้า ตั้งค่า: สวิตช์ spec.source (เครื่อง | ฐานข้อมูล) · ซิงก์สำเนาจาก WGTCHR · ปรับค่ารายสินค้า (เก็บแยกจากสำเนา ไม่เขียนกลับ WGTCHR)
+const machineLimitsOf = (scaleId) => {
+  const reader = scaleId != null ? manager.get(scaleId) : null;
+  const snap = reader && typeof reader.snapshot === 'function' ? reader.snapshot() : null;
+  return snap && snap.cw && snap.cw.limits ? snap.cw.limits : null;
+};
+
+router.get('/specs/status', async (_req, res) => {
+  const out = { mode: await specSource.getMode(), wgtchr: { enabled: false, reachable: null, error: null }, local: null };
+  out.wgtchr.enabled = Boolean(config.dbWc && config.dbWc.enabled);
+  if (out.wgtchr.enabled) {
+    try { await Promise.race([dbWc.ping(), new Promise((_r, rej) => setTimeout(() => rej(new Error('หมดเวลารอ')), 6000))]); out.wgtchr.reachable = true; }
+    catch (err) { out.wgtchr.reachable = false; out.wgtchr.error = err.message; }
+  }
+  try {
+    const s = await db.productSpecsSummary();
+    out.local = { total: Number(s.total) || 0, copied: Number(s.copied) || 0, adjusted: Number(s.adjusted) || 0, last_sync: s.last_sync ? naive(new Date(s.last_sync), config.db.useUtc) : null };
+  } catch (err) { out.local = { error: err.message }; }
+  res.json(out);
+});
+
+// ค่าที่จะใช้ถ้ากดเริ่มเอกสารตอนนี้ (หน้าต่างเริ่มเอกสารแสดงให้ดูก่อน)
+router.get('/specs/resolve', async (req, res) => {
+  const productCode = String(req.query.productCode || '').trim();
+  if (!productCode) return res.status(400).json({ error: 'ต้องระบุ productCode' });
+  const scaleId = parseScaleId(req.query.scaleId);
+  try {
+    const r = await specSource.resolve({ productCode, machine: machineLimitsOf(scaleId) });
+    res.json(r);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ข้อมูลของ Product เดียว: ค่าจากฐานข้อมูล + ค่าที่ปรับหน้างาน (หน้า ตั้งค่า ใช้แก้)
+router.get('/specs/product', async (req, res) => {
+  const code = String(req.query.code || '').trim();
+  if (!code) return res.status(400).json({ error: 'ต้องระบุ code' });
+  try {
+    const r = await specSource.resolve({ productCode: code, mode: 'database' });
+    res.json({ code, group: r.db ? r.db.GroupCode : null, db: r.db, db_cached: r.db_cached, site: r.site,
+      effective: r.spec, site_updated_at: r.site_updated_at, site_updated_by: r.site_updated_by, notes: r.notes });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.put('/specs/product', async (req, res) => {
+  const { code, fields, updatedBy } = req.body || {};
+  const c = String(code || '').trim();
+  if (!c) return res.status(400).json({ error: 'ต้องระบุ code' });
+  try {
+    const site = await specSource.saveSite(c, fields || {}, updatedBy);
+    res.json({ code: c, site });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.delete('/specs/product', async (req, res) => {
+  const c = String(req.query.code || '').trim();
+  if (!c) return res.status(400).json({ error: 'ต้องระบุ code' });
+  try {
+    await specSource.clearSite(c);
+    res.json({ code: c, cleared: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.get('/specs/overrides', async (_req, res) => {
+  try {
+    const rows = await db.listProductSpecOverrides();
+    res.json({ rows: rows.map((r) => ({
+      code: r.product_code, group: r.group_code, db: specSource.parseJson(r.db_json), site: specSource.pickNumeric(specSource.parseJson(r.site_json)),
+      updated_at: r.site_updated_at ? naive(new Date(r.site_updated_at), config.db.useUtc) : null, updated_by: r.site_updated_by,
+    })) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ค้นหารหัสสินค้าจากสำเนาในเครื่อง
+router.get('/specs/search', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  try {
+    const rows = q ? await db.searchProductSpecs(q, 50) : [];
+    res.json({ rows: rows.map((r) => ({ code: r.product_code, group: r.group_code, adjusted: !!r.site_json })) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+router.post('/specs/sync', async (req, res) => {
+  try {
+    res.json(await specSource.syncFromWgtchr({ group: (req.body && req.body.group) || null }));
+  } catch (err) {
+    res.status(502).json({ error: `ซิงก์จาก WGTCHR ไม่สำเร็จ: ${err.message}` });
   }
 });
 
