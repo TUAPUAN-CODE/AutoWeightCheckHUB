@@ -285,8 +285,8 @@
 <script>
 const SPEC = { LSL:80.5, TARGET:82, USL:85 };
 let CURRENT_SESSION = null; // เอกสาร (session) ที่กำลังรันอยู่บนเครื่องที่กำลังดู — null ถ้าไม่มี
-const BUFFER_MAX = 250000;  // แถวสูงสุดที่เก็บในหน้าเว็บ — "ทั้งหมด" = ทั้งเอกสาร / ทั้งกะ (กะ 12 ชม. ที่ 170 ชิ้น/นาที ≈ 122,400 ชิ้น)
-const RECENT_MS = 60*60*1000; // เก็บชั่วโมงล่าสุดไว้เสมอ (ปุ่ม 5m–1h) แม้เอกสาร / กะ เพิ่งเริ่ม
+const BUFFER_MAX = 20000;   // แถวรายชิ้นที่เก็บในหน้าเว็บ — ใช้วาดคอลัมน์กราฟ / ปุ่ม 5m–1h / สัญญาณ SPC (ที่ 170 ชิ้น/นาที ≈ 2 ชม.)
+                           // ตัวเลขทั้งหมด (Mean, σ, Cp/Cpk, ผ่าน-ไม่ผ่าน, การกระจาย) ไม่ได้มาจาก buffer นี้ แต่จาก VS = ตาราง น้ำหนัก → จำนวนชิ้น ของ "ทั้งหมด" (ไม่จำกัดจำนวนชิ้น)
 const STRIP_WINDOW = 120;   // max points shown on the scrolling individuals chart when no range narrows it further
 
 // ---- backend ----
@@ -326,6 +326,40 @@ function parseTimeToday(timeStr){
   return d;
 }
 
+// ================= VS: ตาราง น้ำหนัก → จำนวนชิ้น (ไม่จำกัดจำนวนชิ้น) =================
+// เครื่องชั่งอ่านทีละ 0.1 g จึงมีค่าไม่ซ้ำแค่ไม่กี่พันค่า ไม่ว่าจะมีกี่แสน / กี่ล้านชิ้น — เก็บเป็น Map(น้ำหนัก → จำนวนชิ้น)
+// ทุกสถิติที่ขึ้นกับ "ค่าน้ำหนัก" (Mean, σ, Cp/Cpk, ผ่าน-ไม่ผ่าน, ช่องการกระจาย, โซน) คำนวณจากตารางนี้ได้เท่ากับคำนวณจากทุกชิ้น
+let VS_SEQ = 0;
+class VS {
+  constructor(){ this.m = new Map(); this.n = 0; this.ver = 0; this.id = ++VS_SEQ; this._s = null; this._g = null; }
+  add(v, c = 1){ this.m.set(v, (this.m.get(v) || 0) + c); this.n += c; this.ver++; this._s = null; }
+  static fromRows(rows){ const o = new VS(); for(const r of rows){ o.m.set(r.value, (o.m.get(r.value) || 0) + 1); } o.n = rows.length; o.ver = 1; return o; }
+  /** จากคำตอบของ /api/weights/scope-stats: values = [[น้ำหนัก, จำนวนชิ้น], …] */
+  static fromStats(st){
+    const o = new VS();
+    for(const [w, c] of (st && st.values) || []){ const v = Number(w), k = Number(c); if(Number.isFinite(v) && k > 0){ o.m.set(v, (o.m.get(v) || 0) + k); o.n += k; } }
+    o.ver = 1; return o;
+  }
+  each(fn){ for(const [v, c] of this.m) fn(v, c); }
+  /** ค่าไม่ซ้ำเรียงน้อย→มาก พร้อมจำนวนชิ้น */
+  sorted(){
+    if(!this._s){ const e = [...this.m.entries()].sort((a, b)=>a[0] - b[0]); this._s = { v:Float64Array.from(e, x=>x[0]), c:Float64Array.from(e, x=>x[1]) }; }
+    return this._s;
+  }
+  /** เฉพาะค่าในช่วง [lo, hi] */
+  within(lo, hi){ const o = new VS(); for(const [v, c] of this.m) if(v >= lo && v <= hi){ o.m.set(v, c); o.n += c; } o.ver = 1; return o; }
+  /** ขยายเป็นอาร์เรย์ทุกชิ้น (เฉพาะตอนเปิด Histogram เต็มจอ) */
+  expand(){ const a = new Float64Array(this.n); let i = 0; for(const [v, c] of this.m) for(let k = 0; k < c; k++) a[i++] = v; return a; }
+}
+function vsMean(vs){ if(!vs.n) return NaN; let t = 0; vs.each((v, c)=>{ t += v*c; }); return t/vs.n; }
+function vsStdev(vs){
+  if(vs.n < 2) return 0;
+  const m = vsMean(vs); let t = 0; vs.each((v, c)=>{ t += c*(v - m)*(v - m); });
+  return Math.sqrt(t/(vs.n - 1));
+}
+/** ค่าที่ลำดับ idx (นับจาก 0) เมื่อเรียงทุกชิ้น — มัธยฐาน ฯลฯ จากตารางจำนวน */
+function vsAt(sorted, idx){ let acc = 0; for(let i = 0; i < sorted.v.length; i++){ acc += sorted.c[i]; if(acc > idx) return sorted.v[i]; } return sorted.v.length ? sorted.v[sorted.v.length - 1] : 0; }
+
 const pad2 = (n)=>String(n).padStart(2,'0');
 /** กะปัจจุบันตามปฏิทินโรงงาน (backend/src/shift.js): DS 06:00–17:30 · NS 17:30–06:00 (ก่อน 06:00 = NS ที่เริ่มเมื่อวาน) */
 function shiftStart(now = new Date()){
@@ -341,7 +375,9 @@ function currentScope(){
   const sh = shiftStart();
   return { kind:'shift', from:sh.start, key:`f${sh.start.getTime()}`, label:`กะ ${sh.code} ตั้งแต่ ${pad2(sh.start.getHours())}:${pad2(sh.start.getMinutes())}` };
 }
-let SCOPE = null;          // ขอบเขตที่โหลดไว้ใน buffer ล่าสุด (เทียบกับ currentScope() เพื่อรู้ว่าต้องโหลดใหม่)
+let SCOPE = null;          // ขอบเขตที่โหลดไว้ล่าสุด (เทียบกับ currentScope() เพื่อรู้ว่าต้องโหลดใหม่)
+let scopeVS = null;        // VS ของทุกชิ้นใน SCOPE — นับเพิ่มเองทุกครั้งที่มีชิ้นใหม่ (ingest)
+let customVS = null;       // VS ของช่วง HH:MM ที่ผู้ใช้เลือก (จาก backend ทุกชิ้นในช่วง)
 let scopeLoading = false;
 function inScope(sc){
   return sc.kind === 'session' ? (r => r.sid === sc.sessionId) : (t0 => r => r.ts.getTime() >= t0)(sc.from.getTime());
@@ -355,7 +391,13 @@ function sessionScope(rows){
 function viewLabel(){
   if(useCustomRange || selectedRangeMs != null) return selectedRangeLabel;
   const sc = currentScope();
-  return `ทั้งหมด · ${sc.label}` + (SCOPE && SCOPE.key === sc.key && SCOPE.truncated ? ` (${BUFFER_MAX.toLocaleString('en-US')} ชิ้นล่าสุด)` : '');
+  return `ทั้งหมด · ${sc.label}`;
+}
+/** ตัวเลขทั้งหมดบนจอคิดจากชุดนี้: ทั้งหมด = ทุกชิ้นของเอกสาร / กะ · ช่วง HH:MM = ทุกชิ้นในช่วง · 5m–1h = ชิ้นใน buffer */
+function getVS(){
+  if(useCustomRange && customFrom && customTo) return customVS || VS.fromRows(getView());
+  if(selectedRangeMs == null && scopeVS && SCOPE && SCOPE.key === currentScope().key) return scopeVS;
+  return VS.fromRows(getView());
 }
 
 function getView(){
@@ -443,28 +485,20 @@ function mapRow(r){
     sid: r.session_id == null ? null : Number(r.session_id),
   };
 }
-/** แถวแบบย่อจาก /api/weights/scope: [id, weight, time_stamp, session_id] */
-const mapCompact = (a)=> mapRow({ id:a[0], weight:a[1], time_stamp:a[2], session_id:a[3] });
-
-/** ตัดแถวเก่าทิ้ง: เก็บทั้งเอกสาร / ทั้งกะ + ชั่วโมงล่าสุด (สูงสุด BUFFER_MAX) */
-function trimBuffer(){
-  const sc = currentScope();
-  const keepFrom = Math.min(sc.kind === 'shift' ? sc.from.getTime() : Infinity, Date.now() - RECENT_MS);
-  const sid = sc.kind === 'session' ? sc.sessionId : undefined;
-  let cut = 0;
-  while(cut < buffer.length && buffer[cut].ts.getTime() < keepFrom && buffer[cut].sid !== sid) cut++;
-  if(buffer.length - cut > BUFFER_MAX) cut = buffer.length - BUFFER_MAX;
-  if(cut) buffer.splice(0, cut);
-}
+/** แถวรายชิ้นใน buffer เก็บไม่เกิน BUFFER_MAX (ตัวเลขทั้งหมดอยู่ใน VS ไม่ขึ้นกับตรงนี้) */
+function trimBuffer(){ if(buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX); }
 
 /** ใส่แถวใหม่ลง buffer (ข้ามแถวซ้ำ/ค่าเสีย) แล้วคืนจำนวนที่เพิ่มจริง */
 function ingest(rows){
   let added = 0;
+  const sc = scopeVS && SCOPE && SCOPE.key === currentScope().key ? currentScope() : null;
+  const inSc = sc ? inScope(sc) : null;
   for(const raw of rows){
     const rec = mapRow(raw);
     if(!Number.isFinite(rec.value) || !Number.isFinite(rec.id) || rec.id <= lastId) continue;
     if(isNaN(rec.ts.getTime())) rec.ts = new Date();
     buffer.push(rec);
+    if(inSc && inSc(rec)) scopeVS.add(rec.value);       // ชิ้นใหม่ของ "ทั้งหมด": นับเพิ่มในตาราง
     lastId = rec.id;
     added++;
   }
@@ -555,35 +589,34 @@ async function initScalePicker(){
   }
 }
 
-/** โหลดข้อมูลทั้งชุด (ตอนเปิดหน้า, กด Reset, เริ่ม/หยุดเอกสาร, ขึ้นกะใหม่):
- *  ทุกชิ้นของ "ทั้งหมด" (เอกสาร / กะ — ไม่จำกัด 12,000 ชิ้นเหมือนเดิม) + ชั่วโมงล่าสุดสำหรับปุ่ม 5m–1h */
+/** โหลดข้อมูล (ตอนเปิดหน้า, กด Reset, เริ่ม/หยุดเอกสาร, ขึ้นกะใหม่):
+ *  สถิติของ "ทั้งหมด" = ทุกชิ้นของเอกสาร / กะ — SQL นับเป็นตาราง น้ำหนัก → จำนวนชิ้น (ไม่จำกัดจำนวนชิ้น, ส่งมาไม่กี่ KB)
+ *  + แถวรายชิ้นล่าสุด BUFFER_MAX แถว สำหรับคอลัมน์กราฟ / 5m–1h / สัญญาณ SPC */
 async function loadHistory(){
   if(SCALE_ID == null){                // ยังไม่มีเครื่อง: แบบเดิม
-    const data = await api(`/api/weights/history?limit=12000${scaleQS()}`);
-    buffer = []; lastId = 0; ingest(data.rows || []); renderAll();
+    const data = await api(`/api/weights/history?limit=${BUFFER_MAX}${scaleQS()}`);
+    buffer = []; lastId = 0; scopeVS = null; SCOPE = null; ingest(data.rows || []); renderAll();
     return data;
   }
   const sc = currentScope();
   setConn('wait', `กำลังโหลดข้อมูล ${sc.label} …`);
-  const recentFrom = new Date(Date.now() - RECENT_MS);
   const q = sc.kind === 'session' ? `sessionId=${sc.sessionId}` : `from=${encodeURIComponent(toLocalIso(sc.from))}`;
-  const jobs = [api(`/api/weights/scope?scaleId=${SCALE_ID}&${q}`)];
-  if(sc.kind === 'session' || sc.from > recentFrom) jobs.push(api(`/api/weights/scope?scaleId=${SCALE_ID}&from=${encodeURIComponent(toLocalIso(recentFrom))}`));
-  const [main, recent] = await Promise.all(jobs);
-  const byId = new Map();
-  for(const d of [recent, main]) for(const a of (d && d.rows) || []){ const r = mapCompact(a); if(Number.isFinite(r.value) && Number.isFinite(r.id) && !isNaN(r.ts.getTime())) byId.set(r.id, r); }
-  const rows = [...byId.values()].sort((a, b)=>a.id - b.id);
-  buffer = rows; lastId = rows.length ? rows[rows.length - 1].id : 0;
-  SCOPE = { ...sc, truncated: !!main.truncated, count: main.count || 0 };
-  trimBuffer();
+  const st = await api(`/api/weights/scope-stats?scaleId=${SCALE_ID}&${q}`);          // ก่อน: สถิติ ณ ขณะนั้น (นับถึง st.last_id)
+  const hist = await api(`/api/weights/history?limit=${BUFFER_MAX}${scaleQS()}`);     // หลัง: แถวล่าสุด (ชิ้นที่เข้ามาระหว่างสองคำขอจะอยู่ในนี้)
+  buffer = []; lastId = 0; scopeVS = null; SCOPE = null;
+  ingest(hist.rows || []);
+  const vs = VS.fromStats(st);
+  const inSc = inScope(sc), after = Number(st.last_id) || 0;
+  for(const r of buffer) if(r.id > after && inSc(r)) vs.add(r.value);                   // ชิ้นที่เข้ามาหลังสถิติ ยังไม่ได้นับ
+  scopeVS = vs; SCOPE = { ...sc, count: vs.n };
   renderAll();
   setConn(
-    main.source === 'memory' ? 'wait' : 'ok',
-    main.source === 'memory'
+    st.source === 'memory' ? 'wait' : 'ok',
+    st.source === 'memory'
       ? 'DB มีปัญหา — กำลังใช้ข้อมูลสำรองใน memory'
-      : `โหลดแล้ว ${(main.count || 0).toLocaleString('en-US')} ชิ้น (${sc.label})`
+      : `โหลดแล้ว ${vs.n.toLocaleString('en-US')} ชิ้น (${sc.label})`
   );
-  return main;
+  return st;
 }
 /** เอกสารเริ่ม/หยุด หรือขึ้นกะใหม่ → โหลด "ทั้งหมด" ใหม่ (ครั้งเดียว ไม่ซ้อนกัน) */
 function reloadScopeIfChanged(){
@@ -594,7 +627,7 @@ function reloadScopeIfChanged(){
 
 /** ขอเฉพาะแถวใหม่ที่เกิดขึ้นหลัง lastId */
 async function poll(){
-  if(pollInFlight) return;
+  if(pollInFlight || scopeLoading) return;
   pollInFlight = true;
   try{
     const data = await api(`/api/weights?sinceId=${lastId}&limit=${POLL_LIMIT}${scaleQS()}`);
@@ -896,37 +929,36 @@ async function loadAlertSettings(){
 // ไม่นับในค่าเฉลี่ย / Std Dev / Cp / Cpk เท่านั้น — ผ่าน/ไม่ผ่าน, Min/Max และข้อมูลในฐานข้อมูลยังมีทุกชิ้น
 let GHOST = { enabled:true, pct:15, k:8 };
 const ghostMemo = { key:'', val:null };
-function ghostLimits(vals){
-  const n = vals.length;
+function ghostLimits(vs){
+  const n = vs.n;
   if(!GHOST.enabled || n < 10) return null;
-  const key = `${n}|${vals[0]}|${vals[n >> 1]}|${vals[n - 1]}|${GHOST.pct}|${GHOST.k}`;
-  if(ghostMemo.key === key) return ghostMemo.val;
-  // นับต่อค่า (เครื่องชั่งละเอียด 0.1 g → ค่าไม่ซ้ำไม่กี่พันค่า) แทนการเรียงแสนค่า
-  const cnt = new Map(); for(const v of vals) cnt.set(v, (cnt.get(v) || 0) + 1);
-  const kth = (pairs, idx)=>{ let c = 0; for(const [v, m] of pairs){ c += m; if(c > idx) return v; } return pairs.length ? pairs[pairs.length - 1][0] : 0; };
-  const byV = [...cnt.entries()].sort((a, b)=>a[0] - b[0]);
-  const med = kth(byV, n >> 1);
-  const dev = new Map(); for(const [v, m] of byV){ const d = Math.abs(v - med); dev.set(d, (dev.get(d) || 0) + m); }
-  const mad = kth([...dev.entries()].sort((a, b)=>a[0] - b[0]), n >> 1);
+  const key = `${vs.ver}|${GHOST.pct}|${GHOST.k}`;
+  if(vs._g && vs._g.key === key) return vs._g.val;
+  // มัธยฐาน และ MAD (มัธยฐานของ |ค่า − มัธยฐาน|) จากตารางจำนวน — ได้เท่ากับเรียงทุกชิ้น
+  const srt = vs.sorted();
+  const med = vsAt(srt, n >> 1);
+  const dev = new Map(); for(let i = 0; i < srt.v.length; i++){ const d = Math.abs(srt.v[i] - med); dev.set(d, (dev.get(d) || 0) + srt.c[i]); }
+  const de = [...dev.entries()].sort((a, b)=>a[0] - b[0]);
+  const mad = vsAt({ v:Float64Array.from(de, x=>x[0]), c:Float64Array.from(de, x=>x[1]) }, n >> 1);
   const spread = Math.max(GHOST.pct/100*med, GHOST.k*1.4826*mad, 1);
-  ghostMemo.key = key;
-  ghostMemo.val = { lo: Math.round((med - spread)*10)/10, hi: Math.round((med + spread)*10)/10, med };
-  return ghostMemo.val;
+  const val = { lo: Math.round((med - spread)*10)/10, hi: Math.round((med + spread)*10)/10, med };
+  vs._g = { key, val };
+  return val;
 }
-/** ค่าที่ใช้คิด Mean / SD / Cp / Cpk (ไม่รวม ghost) + จำนวนที่ไม่นับ */
-function realVals(all){
-  const g = ghostLimits(all);
-  if(!g) return { vals:all, ghost:null, ghostN:0 };
-  const vals = all.filter(v => v >= g.lo && v <= g.hi);
-  return { vals, ghost:g, ghostN: all.length - vals.length };
+/** VS ที่ใช้คิด Mean / SD / Cp / Cpk (ไม่รวม ghost) + จำนวนที่ไม่นับ */
+function realVals(vs){
+  const g = ghostLimits(vs);
+  if(!g) return { vs, ghost:null, ghostN:0 };
+  const f = vs.within(g.lo, g.hi);
+  return { vs:f, ghost:g, ghostN: vs.n - f.n };
 }
 const ghostText = (o)=> o && o.ghostN ? `ไม่นับ ghost ${o.ghostN.toLocaleString('en-US')} ชิ้น (ต่ำกว่า ${o.ghost.lo} หรือเกิน ${o.ghost.hi} g)` : '';
 
 function computeCpCpk(all, lsl, usl){
-  const { vals, ghost, ghostN } = realVals(all);
-  if(vals.length < 2) return { cp:null, cpk:null, ghost, ghostN };
-  const m = mean(vals);
-  const sd = stdev(vals);
+  const { vs: f, ghost, ghostN } = realVals(all);
+  if(f.n < 2) return { cp:null, cpk:null, ghost, ghostN };
+  const m = vsMean(f);
+  const sd = vsStdev(f);
   if(!sd) return { cp:null, cpk:null, ghost, ghostN };
   const cp = (usl - lsl) / (6*sd);
   const cpk = Math.min((usl - m)/(3*sd), (m - lsl)/(3*sd));
@@ -988,18 +1020,17 @@ document.getElementById('btnMuteAlert').addEventListener('click', () => {
 });
 
 function updateAlertBadge(){
-  const view = getView();
+  const vs = getVS();
   const muteBtn = document.getElementById('btnMuteAlert');
-  if(view.length < 2){
+  if(vs.n < 2){
     muteBtn.style.display = 'none';
     stopAlertSound();
     return;
   }
 
-  const vals = view.map(r=>r.value);
-  const { cp, cpk } = computeCpCpk(vals, SPEC.LSL, SPEC.USL);
+  const { cp, cpk } = computeCpCpk(vs, SPEC.LSL, SPEC.USL);
   const ppk = cpk; // หมายเหตุ: ระบบยังไม่แยก subgroup จริง จึงใช้สูตรเดียวกับ Cpk ไปก่อน (ดู README)
-  const meanDev = Math.abs(mean(vals) - SPEC.TARGET);
+  const meanDev = Math.abs(vsMean(realVals(vs).vs) - SPEC.TARGET);
 
   // แต่ละเหตุผล: level red/yellow, sound = มีเสียงไหม
   const reasons = [];
@@ -1184,23 +1215,24 @@ function renderAll(latest){
 }
 
 // ================= KPI row =================
-function computeKpi(view){
-  const all = view.map(r=>r.value);
-  const { vals, ghost, ghostN } = realVals(all);            // Mean / SD / Cp / Cpk ไม่นับ ghost weight
-  const m = mean(vals), sd = stdev(vals);
+function computeKpi(vs){
+  const { vs: f, ghost, ghostN } = realVals(vs);              // Mean / SD / Cp / Cpk ไม่นับ ghost weight
+  const m = vsMean(f), sd = vsStdev(f);
   const cp = sd>0 ? (SPEC.USL-SPEC.LSL)/(6*sd) : 0;
   const cpk = sd>0 ? Math.min(SPEC.USL-m, m-SPEC.LSL)/(3*sd) : 0;
-  const oos = view.filter(r=>r.status==='OUT_OF_SPEC').length;
-  const warn = view.filter(r=>r.status==='WARNING').length;
-  const over = view.filter(r=>r.value>SPEC.USL).length;
-  const under = view.filter(r=>r.value<SPEC.LSL).length;
-  const pass = view.length - over - under;
-  const minV = view.length ? all.reduce((a,b)=>Math.min(a,b), Infinity) : null;
-  const maxV = view.length ? all.reduce((a,b)=>Math.max(a,b), -Infinity) : null;
-  return { n:view.length, nCalc:vals.length, mean:m, sd, cp, cpk, min:minV, max:maxV, pass, over, under, warn, oos, label:viewLabel(), ghost, ghostN };
+  let oos = 0, warn = 0, over = 0, under = 0, minV = Infinity, maxV = -Infinity;
+  vs.each((v, c)=>{                                            // ผ่าน/ไม่ผ่าน, Min/Max นับทุกชิ้น
+    const st = statusOf(v);
+    if(st === 'OUT_OF_SPEC') oos += c; else if(st === 'WARNING') warn += c;
+    if(v > SPEC.USL) over += c;
+    if(v < SPEC.LSL) under += c;
+    if(v < minV) minV = v; if(v > maxV) maxV = v;
+  });
+  const pass = vs.n - over - under;
+  return { n:vs.n, nCalc:f.n, mean:m, sd, cp, cpk, min:vs.n ? minV : null, max:vs.n ? maxV : null, pass, over, under, warn, oos, label:viewLabel(), ghost, ghostN };
 }
 /** สถิติของช่วงที่เลือก (Mean / SD / Cp / Cpk / ผ่าน-ไม่ผ่าน) — เก็บไว้ให้กราฟหลักและหน้ารายละเอียดใช้ (ไม่มีการ์ด KPI แล้ว) */
-function renderKPIs(){ LAST_KPI = computeKpi(getView()); }
+function renderKPIs(){ LAST_KPI = computeKpi(getVS()); }
 
 // ================= รายละเอียดเมื่อคลิกการ์ด KPI =================
 var LAST_KPI = null;
@@ -1282,7 +1314,7 @@ function renderHistogram(targetSvg, forceW, forceH){
   const svg = targetSvg || document.getElementById('hist');
   if(!svg) return; // แผง Histogram ย้ายไปอยู่ในกราฟ X chart (การกระจาย) และหน้าวิเคราะห์แล้ว
   clearSvg(svg);
-  const allVals = applyZoomWindow('hist', getView().map(r=>r.value));
+  const allVals = applyZoomWindow('hist', getVS().expand());
   const W=forceW||1400, H=forceH||420;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); // ต้องเซ็ตใหม่ทุกครั้ง เพราะ modal ใช้ W/H ที่คำนวณจากขนาดจอจริง ไม่ใช่ 1400x420 ตายตัว
   // ช่องคำนวณจากข้อมูลจริง (assets/hist-bins.js): ไม่ซ่อนค่าใด ๆ — ค่าที่อยู่ไกลจากกลุ่มหลักรวมเป็นแท่ง "ต่ำกว่า / สูงกว่า" ที่ขอบ
@@ -1401,8 +1433,8 @@ const xlPad = (n)=> String(n).padStart(2, '0');
 const xlFmt = (v, d)=> (v == null || !Number.isFinite(v) ? '-' : (+v.toFixed(d)).toString());
 
 /** ความละเอียดเครื่องชั่ง (0.1 g ฯลฯ) จาก computeHistogram — ใช้แบ่งช่องการกระจายให้ลงตัว */
-function xlResolution(vals){
-  try{ const h = window.computeHistogram(vals.length > 3000 ? vals.slice(-3000) : vals, {}); return h.res || 0.1; }
+function xlResolution(vs){
+  try{ const h = window.computeHistogram(vs.sorted().v, {}); return h.res || 0.1; }     // ค่าไม่ซ้ำพอ (ระยะห่างน้อยสุดระหว่างค่าที่ต่างกัน)
   catch(e){ return 0.1; }
 }
 
@@ -1410,7 +1442,7 @@ function xlResolution(vals){
 function xlPrepare(){
   const md = ICH_MODES[ICH_MODE] || ICH_MODES.live;
   const view = getView();
-  let items = [], vals = [], series = [], meta = '', title, rows, bucket = false;
+  let items = [], vs = null, series = [], meta = '', title, rows, bucket = false;
   if(md.kind === 'time'){
     bucket = true;
     const win = ichWindow(md);
@@ -1428,17 +1460,17 @@ function xlPrepare(){
     buckets.sort((a,b)=>a.t-b.t);
     items = buckets.slice(-60).map(b=>({ v:b.mean, t:b.t, k:b.n, n:b.n, mn:b.min, mx:b.max, key:b.t, fail:(b.over || 0) + (b.under || 0) }));
     series = buckets.map(b=>b.mean);
-    vals = (useCustomRange && customBuffer ? view : local).map(r=>r.value);
+    vs = VS.fromRows(useCustomRange && customBuffer ? view : local);
     const spanTxt = useCustomRange ? selectedRangeLabel : ({ t1m:'1 ชม.', t5m:'4 ชม.', t15m:'12 ชม.', t30m:'24 ชม.', t1h:'2 วัน', t1d:'30 วัน' }[ICH_MODE] + 'ล่าสุด');
     meta = `เฉลี่ยทุก ${md.label} · ${spanTxt} · ${buckets.length} ช่วง` + (ichRemote.error ? ' · ⚠ โหลดข้อมูลเก่าไม่ได้' : '');
     title = `X̄ chart · ค่าเฉลี่ยทุก ${md.label} (แท่งฟ้า = ต่ำสุด–สูงสุด)`;
     rows = ['จำนวนชิ้น', 'วันที่', md.unit === 'day' ? 'วัน' : 'เวลาเริ่ม', 'เฉลี่ย (g)'];
   } else {
-    const n0 = Math.max(0, view.length - 60);
-    items = view.slice(n0).map((r,i)=>({ v:r.value, t:r.ts.getTime(), k:n0 + i + 1, key:r.id }));
-    vals = view.map(r=>r.value);
-    series = vals;
-    meta = `${viewLabel()} · ${view.length.toLocaleString('en-US')} ชิ้น`;
+    vs = getVS();                                                  // ตัวเลขทุกอย่าง: ทุกชิ้นของช่วงที่เลือก (ไม่จำกัดจำนวนชิ้น)
+    const n0 = Math.max(0, view.length - 60), shown = view.length - n0;
+    items = view.slice(n0).map((r,i)=>({ v:r.value, t:r.ts.getTime(), k:vs.n - (shown - 1 - i), key:r.id }));   // ชิ้นที่ N ของช่วง (นับทุกชิ้น)
+    series = view.slice(-BUFFER_MAX).map(r=>r.value);              // สัญญาณ SPC / MR: ชิ้นล่าสุดที่หน้าเว็บมีแถวรายชิ้น (ลำดับเวลาสำคัญ)
+    meta = `${viewLabel()} · ${vs.n.toLocaleString('en-US')} ชิ้น`;
     title = 'X chart · น้ำหนักแต่ละชิ้นเทียบกรอบ spec';
     rows = ['ชิ้นที่', 'วันที่', 'เวลา', 'น้ำหนัก (g)'];
   }
@@ -1454,7 +1486,7 @@ function xlPrepare(){
   }
   // σ ของชิ้นที่อยู่ในแกน (ไม่รวมค่าที่หลุดไกลมาก เช่น 0 g / ชิ้นซ้อน) — ใช้กับเส้น ±σ และแท่งนับด้านซ้าย
   let n0 = 0, a1 = 0, a2 = 0;
-  for(const v of vals){ if(v >= lo && v <= hi){ n0++; a1 += v; a2 += v*v; } }
+  vs.each((v, c)=>{ if(v >= lo && v <= hi){ n0 += c; a1 += c*v; a2 += c*v*v; } });
   const mu0 = n0 ? a1/n0 : tgt, sd0 = n0 > 1 ? Math.sqrt(Math.max(0, (a2 - n0*mu0*mu0)/(n0 - 1))) : 0;
   // ±3σ เลยแกน → ขยายแกนให้เห็นเส้นครบ 6 เส้น ถ้าไม่ต้องขยายเกิน 2.2 เท่า (ข้อมูลกระจายมากผิดปกติจะไม่ขยาย แต่แสดงป้ายที่ขอบแทน)
   if(sd0 > 0){
@@ -1472,36 +1504,36 @@ function xlPrepare(){
   ];
 
   // ---- การกระจาย (ช่องลงตัวกับความละเอียดเครื่องชั่ง)
-  const res = xlResolution(vals);
+  const res = xlResolution(vs);
   const nice = [0.01,0.02,0.05,0.1,0.2,0.25,0.5,1,2,5,10];
   const isMul = (x)=> Math.abs(x/res - Math.round(x/res)) < 1e-6;
   const bw = nice.find(x => x >= res - 1e-9 && isMul(x) && (hi - lo)/x <= 40) || Math.max(res, (hi - lo)/40);
   const bins = new Map(); let over = 0, under = 0, nIn = 0, s1 = 0, s2 = 0;
   const zc = { GREEN:0, YELLOW:0, RED:0, OUT:0 };
-  for(const v of vals){
-    zc[zoneOf(v)]++;
-    if(v > hi){ over++; continue; } if(v < lo){ under++; continue; }
+  vs.each((v, c)=>{
+    zc[zoneOf(v)] += c;
+    if(v > hi){ over += c; return; } if(v < lo){ under += c; return; }
     const k = Math.floor((v + res/2)/bw + 1e-9);
-    bins.set(k, (bins.get(k) || 0) + 1); nIn++; s1 += v; s2 += v*v;
-  }
+    bins.set(k, (bins.get(k) || 0) + c); nIn += c; s1 += c*v; s2 += c*v*v;
+  });
   let maxc = 1; bins.forEach(c => { if(c > maxc) maxc = c; });
   const muIn = nIn ? s1/nIn : tgt, sdLoop = nIn > 1 ? Math.sqrt(Math.max(0, (s2 - nIn*muIn*muIn)/(nIn - 1))) : 0;     // สำหรับเส้นโค้งของการกระจาย
   const mu = mu0, sdIn = sd0;                                                                                          // สำหรับเส้น ±σ / แท่งนับ
-  const cap = computeCpCpk(vals, lsl, usl);
+  const cap = computeCpCpk(vs, lsl, usl);
   // เกิน / ขาด จาก Target ทั้งช่วง: จำนวนชิ้น + กรัมรวม (ให้ของเกิน = ต้นทุน, ขาด = เสี่ยงลูกค้า/กฎหมาย)
   const ou = { overN:0, overG:0, underN:0, underG:0, usN:0, lsN:0, offUp:over, offDn:under };
-  for(const v of vals){
-    if(v < lo || v > hi) continue;                 // ชิ้นนอกกราฟนับแยก (ตรงกับแท่ง "นอกช่วง" ของการกระจาย)
+  vs.each((v, c)=>{
+    if(v < lo || v > hi) return;                   // ชิ้นนอกกราฟนับแยก (ตรงกับแท่ง "นอกช่วง" ของการกระจาย)
     const dv = v - tgt;
-    if(dv > 0){ ou.overN++; ou.overG += dv; if(v > usl) ou.usN++; }
-    else if(dv < 0){ ou.underN++; ou.underG -= dv; if(v < lsl) ou.lsN++; }
-  }
+    if(dv > 0){ ou.overN += c; ou.overG += dv*c; if(v > usl) ou.usN += c; }
+    else if(dv < 0){ ou.underN += c; ou.underG -= dv*c; if(v < lsl) ou.lsN += c; }
+  });
   // แท่งนับด้านซ้าย: กี่ชิ้นอยู่ใน x̄ ±1σ / ±2σ / ±3σ และกี่ชิ้นเลยสเปก (นับทุกชิ้น รวมที่อยู่นอกกราฟ)
   const lad = { k:[0, 0, 0], over:0, under:0 };
-  for(const v of vals){
-    if(v > usl) lad.over++; else if(v < lsl) lad.under++;
-    if(sdIn > 0){ const z = Math.abs(v - mu)/sdIn; if(z <= 1) lad.k[0]++; if(z <= 2) lad.k[1]++; if(z <= 3) lad.k[2]++; }
-  }
+  vs.each((v, c)=>{
+    if(v > usl) lad.over += c; else if(v < lsl) lad.under += c;
+    if(sdIn > 0){ const z = Math.abs(v - mu)/sdIn; if(z <= 1) lad.k[0] += c; if(z <= 2) lad.k[1] += c; if(z <= 3) lad.k[2] += c; }
+  });
 
   // ---- EWMA (λ = 0.25) และค่าเฉลี่ยเคลื่อนที่ 5 ค่า ของคอลัมน์ที่แสดง
   const base = bucket ? items.map(o=>o.v) : view.slice(-(items.length + 400)).map(r=>r.value);
@@ -1538,9 +1570,9 @@ function xlPrepare(){
   const offS = nS - items.length;
   items.forEach((o, i)=>{ o.mr = offS + i >= 0 ? mrS[offS + i] : null; o.sig = (offS + i >= 0 && sigS[offS + i]) || []; });
   const wDec = res >= 1 ? 0 : res >= 0.1 ? 1 : 2;
-  return { bucket, md, items, vals, n:vals.length, meta, title, rows, lsl, usl, tgt, lo, hi, specOff, lines,
+  return { bucket, md, items, n:vs.n, meta, title, rows, lsl, usl, tgt, lo, hi, specOff, lines,
     dist:{ bins, bw, res, maxc, over, under, nIn, mu:muIn, sd:sdLoop }, zc, cap, ew, ma, wDec, sig:{ mu, sd:sdIn }, lad, ou,
-    mr:{ bar:mrBar, ucl:mrUcl }, spc, nSeries:nS, kpi:computeKpi(view) };
+    mr:{ bar:mrBar, ucl:mrUcl }, spc, nSeries:nS, kpi:computeKpi(vs) };
 }
 
 function xlEnsureCanvas(){
@@ -2047,7 +2079,7 @@ function xlDraw(now){
   }
   if(!compact){
     const sx = rx0, S = d.spc;
-    xlText(ctx, `สัญญาณ SPC ในช่วงนี้ (${d.nSeries.toLocaleString('en-US')} ${d.bucket ? 'ช่วง' : 'ชิ้น'})`, sx, R.y0 + 11, XL_C.INK, 11, 'left', 600);
+    xlText(ctx, `สัญญาณ SPC ในช่วงนี้ (${d.nSeries.toLocaleString('en-US')} ${d.bucket ? 'ช่วง' : 'ชิ้น'}${!d.bucket && d.n > d.nSeries ? 'ล่าสุด' : ''})`, sx, R.y0 + 11, XL_C.INK, 11, 'left', 600);
     const rowsL = [
       { kinds:['out'], text:`นอกเส้นควบคุม: ${S.out.toLocaleString('en-US')}`, n:S.out },
       { kinds:['run'], text:`ฝั่งเดียวติดกัน 8 จุด: ${S.run.toLocaleString('en-US')}`, n:S.run },
@@ -2250,7 +2282,7 @@ document.querySelectorAll('.range-btn:not(#applyCustomRange)').forEach(b=>{
     document.querySelectorAll('.range-btn').forEach(x=>x.classList.remove('active'));
     b.classList.add('active');
     useCustomRange = false;
-    customFrom = null; customTo = null; customBuffer = null;
+    customFrom = null; customTo = null; customBuffer = null; customVS = null;
     document.getElementById('rangeFrom').value = '';
     document.getElementById('rangeTo').value = '';
     selectedRangeMs = b.dataset.ms==='all' ? null : parseInt(b.dataset.ms,10);
@@ -2279,12 +2311,18 @@ document.getElementById('applyCustomRange').addEventListener('click', async ()=>
   // ดึงข้อมูลช่วงนี้จาก backend โดยตรง จะได้ย้อนได้ไกลกว่าที่หน้าเว็บเก็บไว้
   setConn('wait', `กำลังดึงข้อมูล ${fromVal}–${toVal} …`);
   try{
-    const data = await api(`/api/weights/range?from=${encodeURIComponent(toLocalIso(from))}&to=${encodeURIComponent(toLocalIso(to))}&limit=20000${scaleQS()}`);
+    const range = `from=${encodeURIComponent(toLocalIso(from))}&to=${encodeURIComponent(toLocalIso(to))}`;
+    // แถวรายชิ้น (ล่าสุด BUFFER_MAX แถวของช่วง) สำหรับคอลัมน์กราฟ + สถิติทุกชิ้นของช่วง (ตาราง น้ำหนัก → จำนวนชิ้น ไม่จำกัดจำนวนชิ้น)
+    const [data, st] = await Promise.all([
+      api(`/api/weights/range?${range}&limit=${BUFFER_MAX}${scaleQS()}`),
+      SCALE_ID != null ? api(`/api/weights/scope-stats?scaleId=${SCALE_ID}&${range}`) : Promise.resolve(null),
+    ]);
     customBuffer = (data.rows || []).map(mapRow).filter(r=>Number.isFinite(r.value));
+    customVS = st ? VS.fromStats(st) : null;
     renderAll();
-    setConn(data.source === 'memory' ? 'wait' : 'ok', `ช่วง ${fromVal}–${toVal}: ${customBuffer.length} แถว`);
+    setConn(data.source === 'memory' ? 'wait' : 'ok', `ช่วง ${fromVal}–${toVal}: ${(customVS ? customVS.n : customBuffer.length).toLocaleString('en-US')} ชิ้น`);
   }catch(err){
-    customBuffer = null;   // ดึงไม่ได้ก็ใช้ข้อมูลที่มีอยู่ในหน้าเว็บกรองแทน
+    customBuffer = null; customVS = null;   // ดึงไม่ได้ก็ใช้ข้อมูลที่มีอยู่ในหน้าเว็บกรองแทน
     renderAll();
     setConn('down','ดึงข้อมูลช่วงเวลาไม่สำเร็จ: ' + err.message);
   }

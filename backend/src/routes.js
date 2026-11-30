@@ -13,7 +13,6 @@ const router = express.Router();
 
 const MAX_LIMIT = 50000; // ปรับตามค่าที่ใช้งานจริงบน server (เดิม 10000)
 const SESSION_MAX_LIMIT = 200000; // ค่าน้ำหนักของเอกสาร 1 ใบ
-const SCOPE_MAX_LIMIT = 250000; // "ทั้งหมด" บน Dashboard (เอกสาร / กะ) — กะ 12 ชม. ที่ 170 ชิ้น/นาที ≈ 122,400 ชิ้น
 const MAX_BUCKETS = 6000; // จำนวนแท่งสูงสุดต่อการขอกราฟแบบรายช่วงเวลา
 
 function clampLimit(raw, fallback) {
@@ -343,34 +342,40 @@ router.get('/weights/range', async (req, res) => {
   );
 });
 
-// "ทั้งหมด" ของ Dashboard: ทุกชิ้นของเอกสาร (?sessionId=) หรือตั้งแต่เริ่มกะ (?from=) ของเครื่องเดียว
-// แบบย่อ rows = [[id, weight, time_stamp, session_id], …] — ชิ้นละ ~40 byte แทน ~95 byte (กะหนึ่งมีได้แสนกว่าชิ้น)
-router.get('/weights/scope', async (req, res) => {
+// "ทั้งหมด" ของ Dashboard: สรุปทุกชิ้นของเอกสาร (?sessionId=) หรือตั้งแต่เริ่มกะ (?from=[&to=]) ของเครื่องเดียว — ไม่จำกัดจำนวนชิ้น
+// ตอบเป็นตาราง values = [[น้ำหนัก, จำนวนชิ้น], …] (SQL นับให้) + n รวม + last_id (id ล่าสุดที่นับแล้ว ให้หน้าเว็บนับต่อจากนั้น)
+router.get('/weights/scope-stats', async (req, res) => {
   const scaleId = parseScaleId(req.query.scaleId);
   if (scaleId == null) return res.status(400).json({ error: 'ต้องระบุ scaleId' });
   const sessionId = /^\d+$/.test(String(req.query.sessionId ?? '')) ? Number(req.query.sessionId) : null;
   const from = sessionId == null ? new Date(req.query.from) : null;
+  const to = sessionId == null && req.query.to ? new Date(req.query.to) : null;
   if (sessionId == null && (!from || Number.isNaN(from.getTime()))) return res.status(400).json({ error: 'ต้องระบุ sessionId หรือ from' });
-  const n = Number.parseInt(req.query.limit, 10);
-  const limit = Number.isFinite(n) && n > 0 ? Math.min(n, SCOPE_MAX_LIMIT) : SCOPE_MAX_LIMIT;
-  const compact = (rows, map) => rows.map(map).map((r) => [r.id, r.weight, r.time_stamp, r.session_id]);
+  if (to && Number.isNaN(to.getTime())) return res.status(400).json({ error: 'to ต้องเป็นวันเวลาที่ถูกต้อง' });
+  const pack = (pairs, lastId, source, extra) => {
+    let n = 0;
+    for (const p of pairs) n += p[1];
+    return { source, n, last_id: lastId, values: pairs, ...extra };
+  };
   const memory = () => {
-    const all = memoryForScale(scaleId, (r) => r.memoryHistory(config.memoryBufferSize))
-      .filter((r) => (sessionId != null ? Number(r.session_id) === sessionId : r.time_stamp >= from));
-    return all.slice(-limit);
+    const rows = memoryForScale(scaleId, (r) => r.memoryHistory(config.memoryBufferSize))
+      .filter((r) => (sessionId != null ? Number(r.session_id) === sessionId : r.time_stamp >= from && (!to || r.time_stamp <= to)));
+    const m = new Map(); let lastId = 0;
+    for (const r of rows) { const w = Number(r.weight); if (!Number.isFinite(w)) continue; m.set(w, (m.get(w) || 0) + 1); if (Number(r.id) > lastId) lastId = Number(r.id); }
+    return pack([...m.entries()], lastId, 'memory');
   };
   if (config.dbEnabled) {
     try {
-      const { rows, truncated } = await db.fetchScope({ scaleId, sessionId, from, limit, tableName: manager.tableFor(scaleId) });
-      return res.json({ source: 'db', count: rows.length, truncated, rows: compact(rows, mapDbRow) });
+      const recs = await db.fetchScopeStats({ scaleId, sessionId, from, to, tableName: manager.tableFor(scaleId) });
+      let lastId = 0;
+      const pairs = recs.map((r) => { const id = Number(r.max_id); if (id > lastId) lastId = id; return [Number(r.weight), Number(r.c)]; });
+      return res.json(pack(pairs, lastId, 'db'));
     } catch (err) {
-      logger.error(`weights/scope DB failed, fallback memory: ${err.message}`);
-      const rows = memory();
-      return res.json({ source: 'memory', count: rows.length, truncated: false, rows: compact(rows, mapMemRow), db_error: err.message });
+      logger.error(`weights/scope-stats DB failed, fallback memory: ${err.message}`);
+      return res.json({ ...memory(), db_error: err.message });
     }
   }
-  const rows = memory();
-  return res.json({ source: 'memory', count: rows.length, truncated: false, rows: compact(rows, mapMemRow) });
+  return res.json(memory());
 });
 
 // ===================================================================== analytics (กราฟแบบรายช่วงเวลา)

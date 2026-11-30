@@ -262,24 +262,27 @@ async function fetchDaySegments(scaleId, from, to, tableName = null) {
 
 /** ค่าน้ำหนักทั้งหมดของ 1 เอกสาร (session) เรียงเก่า->ใหม่ — ใช้วาดกราฟย้อนหลังของเอกสารนั้น */
 /**
- * ทุกชิ้นของ "ทั้งหมด" บน Dashboard: ของเอกสาร (session_id) หรือตั้งแต่เวลาเริ่มกะ (from) — เครื่องเดียว
- * ขอ limit + 1 แถว (ใหม่สุดก่อน) เพื่อรู้ว่าถูกตัดไหม แล้วคืนเรียงเก่า → ใหม่
+ * สรุปทุกชิ้นของ "ทั้งหมด" บน Dashboard (เอกสาร = session_id หรือช่วงเวลา from–to) เป็นตาราง น้ำหนัก → จำนวนชิ้น
+ * ไม่มีเพดานจำนวนชิ้น: SQL นับให้ ส่งมาเฉพาะค่าน้ำหนักที่ไม่ซ้ำ (เครื่องชั่ง 0.1 g = ไม่กี่พันค่า ไม่ว่าจะมีกี่แสน/กี่ล้านชิ้น)
+ * Mean / Std Dev / Cp / Cpk / ผ่าน-ไม่ผ่าน / การกระจาย คำนวณจากตารางนี้ได้เท่ากับคำนวณจากทุกชิ้น
  */
-async function fetchScope({ scaleId, sessionId = null, from = null, limit, tableName = null }) {
+async function fetchScopeStats({ scaleId, sessionId = null, from = null, to = null, tableName = null }) {
   const pool = await getPool();
-  const req = pool.request().input('scaleId', sql.Int, scaleId).input('limit', sql.Int, limit + 1);
-  const where = ['[scale_id] = @scaleId'];
-  if (sessionId != null) { req.input('sessionId', sql.BigInt, sessionId); where.push('[session_id] = @sessionId'); }
-  else { req.input('from', sql.DateTime, from); where.push('[time_stamp] >= @from'); }
+  const req = pool.request().input('scaleId', sql.Int, scaleId);
+  const where = ['[scale_id] = @scaleId', '[weight] IS NOT NULL'];
+  if (sessionId != null) {
+    req.input('sessionId', sql.BigInt, sessionId);
+    where.push('[session_id] = @sessionId');
+  } else {
+    req.input('from', sql.DateTime, from);
+    where.push('[time_stamp] >= @from');
+    if (to) { req.input('to', sql.DateTime, to); where.push('[time_stamp] <= @to'); }
+  }
   const result = await req.query(
-    `SELECT TOP (@limit) [id], [weight], [time_stamp], [session_id]
-     FROM (${weightSource(tableName)}) AS w WHERE ${where.join(' AND ')}
-     ORDER BY [time_stamp] DESC, [id] DESC`
+    `SELECT [weight], COUNT(*) AS c, MAX([id]) AS max_id
+     FROM (${weightSource(tableName)}) AS w WHERE ${where.join(' AND ')} GROUP BY [weight]`
   );
-  const rows = result.recordset;
-  const truncated = rows.length > limit;
-  if (truncated) rows.length = limit;
-  return { rows: rows.reverse(), truncated };
+  return result.recordset;
 }
 
 async function fetchWeightsBySession(sessionId, limit = 20000, tableName = null) {
@@ -826,7 +829,7 @@ module.exports = {
   fetchSince,
   fetchRange,
   fetchWeightsBySession,
-  fetchScope,
+  fetchScopeStats,
   fetchBuckets,
   fetchDaySegments,
   listScales,
