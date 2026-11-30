@@ -97,7 +97,8 @@
   tr.hist td.hscale{ text-align:right; font-weight:700; padding-right:6px; border-top-color:#dfe3f0; border-bottom-color:#dfe3f0; border-right:none; }
   tr.hist td.hn{ text-align:right; padding-right:5px; border-left:1px solid var(--navy); border-right:none; border-top:none; border-bottom:none; font-weight:700; }
   tr.hist td.hbar{ position:relative; border-left:none; border-right:1px solid var(--navy); border-top:none; border-bottom:none; padding:0 4px 0 2px; }
-  tr.hist td.hbar .bar{ position:absolute; left:2px; top:3px; bottom:3px; background:repeating-linear-gradient(90deg, var(--navy) 0 2px, transparent 2px 4px); }
+  /* แท่งทึบยาวตามจำนวน (จำนวนเป็นหลักพัน–หมื่น ขีดละ 1 ค่าแสดงไม่ได้) — ยาวสุด = ช่องที่มากที่สุดในแผ่น */
+  tr.hist td.hbar .bar{ position:absolute; left:2px; top:3px; bottom:3px; background:var(--navy); border-radius:0 2px 2px 0; }
   tr.hist td.hbar .rt{ position:absolute; right:5px; top:0; bottom:0; display:flex; align-items:center; font-size:11px; color:var(--navy); }
   tr.hist td.hbar .rt.mut{ color:var(--muted); font-weight:700; }
   tr.hist td.hside{ border-top:none; border-bottom:none; white-space:normal; vertical-align:top; }
@@ -247,12 +248,12 @@
         var mid = i === 0 ? '<td class="cell netlabel" rowspan="' + BINS.length + '">NET<br>WEIGHT<br>(g)</td>' : '';
         var cells = G.map(function (g, gi) {
           var c = g ? g.hist[i] : 0;
-          var w = c ? Math.max(3, Math.round(c / maxCount * 100)) : 0;
+          var w = c ? c / maxCount : 0;                       // สัดส่วนกับช่องที่มากที่สุดในแผ่น
           var rt = '';
           if (g && g.n && i === 1) rt = '<span class="rt">F:' + hm(g.first) + '</span>';
           else if (g && g.n && i === 2) rt = '<span class="rt">L:' + hm(g.last) + '</span>';
           else if (gi % 2 === 1) rt = '<span class="rt mut">' + b.label + '</span>';      // ตัวเลขสเกลซ้ำทุก 2 ช่วง (อ่านง่ายเวลาพิมพ์)
-          return '<td class="cell hn">' + (c || '') + '</td><td class="cell hbar" colspan="2">' + (w ? '<span class="bar" style="width:calc(' + w + '% - 40px)"></span>' : '') + rt + '</td>';
+          return '<td class="cell hn">' + (c || '') + '</td><td class="cell hbar" colspan="2">' + (w ? '<span class="bar" style="width:max(2px, calc((100% - 44px) * ' + w.toFixed(4) + '))"></span>' : '') + rt + '</td>';
         }).join('');
         return '<tr class="' + cls + '">' + left + mid + '<td class="cell hscale">' + b.label + '</td>' + cells + '</tr>';
       }).join('');
