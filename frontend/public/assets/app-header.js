@@ -8,6 +8,16 @@
  * มี helper window.icon('scale', 'sm') คืน <svg> จาก assets/icons.svg ไว้ใช้ใน template ของแต่ละหน้า
  * ภาษา (ไทย / English / မြန်မာ / ខ្មែរ) และโหมดมืด จำไว้ใน localStorage ของเครื่องนั้น
  */
+// เปิดใต้ path ย่อยได้ (เช่น DocHUB Workspace ส่งต่อมาที่ https://dochub…/x/autoweight/): ทุกหน้าเรียก /api/… แบบเต็ม path
+// → เติม path ย่อยให้อัตโนมัติ เปิดตรงที่ http://<เครื่อง>:3000/ ตามปกติ path ย่อยว่าง ไม่เปลี่ยนอะไร
+(function () {
+  const base = location.pathname.replace(/\/[^/]*$/, '');
+  window.AW_BASE = base;
+  if (!base || typeof window.fetch !== 'function') return;
+  const orig = window.fetch.bind(window);
+  window.fetch = (input, init) => orig(typeof input === 'string' && input.startsWith('/api/') ? base + input : input, init);
+})();
+
 (function () {
   const SPRITE = 'assets/icons.svg';
   const NAV_ITEMS = [
