@@ -261,14 +261,13 @@ async function exportRowPdf(docId){
     const sessionRes = await api(`/api/sessions/${docId}`);
     const s = sessionRes.session;
     const weightsRes = await api(`/api/sessions/${docId}/weights?limit=200000`);
-    const values = (weightsRes.rows || []).map(r => r.weight).filter(v => Number.isFinite(v));
+    const rows = (weightsRes.rows || []).filter(r => Number.isFinite(r.weight));   // น้ำหนัก + เวลา (แบ่งช่องรายชั่วโมงในใบ)
 
     const startD = new Date(s.start_time);
     const dd = String(startD.getDate()).padStart(2,'0');
     const mm = String(startD.getMonth()+1).padStart(2,'0');
     const beYear = startD.getFullYear()+543;
     const dateStr = `${dd}.${mm}.${beYear}${s.shift ? ' - ' + s.shift : ''}`;
-    const timeStr = startD.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false});
     const customerLabel = s.customer ? s.customer + (s.destination ? ` (${s.destination})` : '') : '-';
 
     window.openWeightCheckReport({
@@ -279,7 +278,7 @@ async function exportRowPdf(docId){
       remark: s.remark || '',
       formCode: REPORT_FORM_CODE,
       nwTarget: s.nw_target, nwUcl: s.nw_ucl, nwLcl: s.nw_lcl, nwUwl: s.nw_uwl, nwLwl: s.nw_lwl,
-      values, dateStr, timeStr,
+      rows, startTime: s.start_time, endTime: s.end_time, dateStr,
       rangeLabel: `${fmtDT(s.start_time)} – ${fmtDT(s.end_time)}`,
       docLabel: s.id,
     });
