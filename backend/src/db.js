@@ -266,7 +266,7 @@ async function fetchDaySegments(scaleId, from, to, tableName = null) {
  * ไม่มีเพดานจำนวนชิ้น: SQL นับให้ ส่งมาเฉพาะค่าน้ำหนักที่ไม่ซ้ำ (เครื่องชั่ง 0.1 g = ไม่กี่พันค่า ไม่ว่าจะมีกี่แสน/กี่ล้านชิ้น)
  * Mean / Std Dev / Cp / Cpk / ผ่าน-ไม่ผ่าน / การกระจาย คำนวณจากตารางนี้ได้เท่ากับคำนวณจากทุกชิ้น
  */
-async function fetchScopeStats({ scaleId, sessionId = null, from = null, to = null, tableName = null }) {
+async function fetchScopeStats({ scaleId, sessionId = null, from = null, to = null, unclaimed = false, tableName = null }) {
   const pool = await getPool();
   const req = pool.request().input('scaleId', sql.Int, scaleId);
   const where = ['[scale_id] = @scaleId', '[weight] IS NOT NULL'];
@@ -277,12 +277,27 @@ async function fetchScopeStats({ scaleId, sessionId = null, from = null, to = nu
     req.input('from', sql.DateTime, from);
     where.push('[time_stamp] >= @from');
     if (to) { req.input('to', sql.DateTime, to); where.push('[time_stamp] <= @to'); }
+    if (unclaimed) where.push('[session_id] IS NULL');          // ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสาร
   }
   const result = await req.query(
-    `SELECT [weight], COUNT(*) AS c, MAX([id]) AS max_id
+    `SELECT [weight], COUNT(*) AS c, MAX([id]) AS max_id, MIN([time_stamp]) AS min_ts, MAX([time_stamp]) AS max_ts
      FROM (${weightSource(tableName)}) AS w WHERE ${where.join(' AND ')} GROUP BY [weight]`
   );
   return result.recordset;
+}
+
+/**
+ * ดึงชิ้นที่เก็บไว้แล้วแต่ "ยังไม่มีเอกสาร" (session_id ว่าง) ในช่วงเวลา from–to (to ว่าง = ถึงปัจจุบัน) เข้าเอกสารนี้
+ * ใช้ตอนสร้างเอกสารย้อนหลัง / แก้เวลาเริ่มเอกสารให้เร็วขึ้น — ชิ้นที่มีเอกสารอยู่แล้วไม่ถูกแตะต้อง
+ */
+async function claimUnassignedPieces({ scaleId, sessionId, from, to = null, tableName = null }) {
+  const table = resolveTable(tableName);
+  const pool = await getPool();
+  const req = pool.request().input('scaleId', sql.Int, scaleId).input('sid', sql.BigInt, sessionId).input('from', sql.DateTime, from);
+  let where = '[scale_id] = @scaleId AND [session_id] IS NULL AND [time_stamp] >= @from';
+  if (to) { req.input('to', sql.DateTime, to); where += ' AND [time_stamp] <= @to'; }
+  const r = await req.query(`UPDATE ${table} SET [session_id] = @sid WHERE ${where}; SELECT @@ROWCOUNT AS n;`);
+  return Number(r.recordset[0].n) || 0;
 }
 
 async function fetchWeightsBySession(sessionId, limit = 20000, tableName = null) {
@@ -502,6 +517,24 @@ async function updateSessionTimes(id, { startTime, endTime, inspectorName, remar
         [out_of_spec_count] = @oos
       WHERE [id] = @id
     `);
+
+  // session_id ของแต่ละชิ้นต้องตรงกับช่วงเวลาที่แก้: ชิ้นที่ยังไม่มีเอกสารในช่วงนี้ถูกดึงเข้ามา, ชิ้นของเอกสารนี้ที่อยู่นอกช่วงถูกปล่อย (กลับเป็นไม่มีเอกสาร)
+  // (Dashboard / PDF / สรุปผลรายไลน์ อ่านชิ้นตาม session_id)
+  if (newStart) {
+    const table = resolveTable(tableName);
+    await pool
+      .request()
+      .input('sid', sql.BigInt, id)
+      .input('scaleId', sql.Int, row.scale_id)
+      .input('from', sql.DateTime, newStart)
+      .input('to', sql.DateTime, newEnd || null)
+      .query(`
+        UPDATE ${table} SET [session_id] = @sid
+          WHERE [scale_id] = @scaleId AND [session_id] IS NULL AND [time_stamp] >= @from AND (@to IS NULL OR [time_stamp] <= @to);
+        UPDATE ${table} SET [session_id] = NULL
+          WHERE [session_id] = @sid AND ([time_stamp] < @from OR (@to IS NOT NULL AND [time_stamp] > @to));
+      `);
+  }
 
   return getSession(id);
 }
@@ -830,6 +863,7 @@ module.exports = {
   fetchRange,
   fetchWeightsBySession,
   fetchScopeStats,
+  claimUnassignedPieces,
   fetchBuckets,
   fetchDaySegments,
   listScales,

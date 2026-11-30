@@ -179,6 +179,11 @@
       <input id="dInspector" placeholder="ชื่อ-นามสกุล">
       <label>หมายเหตุ (Remark)</label>
       <input id="dRemark" placeholder="ไม่บังคับ">
+      <label>นับข้อมูลตั้งแต่เวลา <span class="hint">— ย้อนหลังได้ ดึงชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารเข้ามา</span></label>
+      <input type="datetime-local" id="dStart" step="60">
+      <label>ถึงเวลา <span class="hint">— เว้นว่าง = เอกสารยังเดินต่อ · ใส่ = เอกสารย้อนหลังที่จบแล้ว</span></label>
+      <input type="datetime-local" id="dEnd" step="60">
+      <div class="hint" id="dClaimInfo" style="margin-top:8px; min-height:18px;"></div>
       <div class="err-text" id="startDocErr"></div>
       <div class="actions">
         <button class="btn" id="btnStartDocCancel" type="button">ยกเลิก</button>
@@ -551,9 +556,21 @@ function machineInfo(sc){
   return { state, program, speed, warn };
 }
 
+/** เวลาเริ่มเดิน: มีเอกสาร = เวลาเริ่มเอกสาร · ไม่มีเอกสาร = เวลาเริ่มกะ (DS 06:00 / NS 17:30) — วาดต่อท้ายความเร็วบนหัวกราฟ */
+function runSince(){
+  const s = CURRENT_SESSION;
+  let t, src;
+  if(s && s.start_time){ t = new Date(s.start_time); src = 'เอกสาร'; }
+  else { const sh = shiftStart(); t = sh.start; src = `กะ ${sh.code}`; }
+  if(isNaN(t.getTime())) return null;
+  const now = new Date(), sameDay = t.toDateString() === now.toDateString();
+  return { text: `${sameDay ? '' : `${t.getDate()}/${t.getMonth()+1} `}${pad2(t.getHours())}:${pad2(t.getMinutes())}`, src };
+}
+
 /** อัปเดตสถานะเครื่องบนกราฟ (วาดใหม่เฉพาะเมื่อค่าเปลี่ยน) */
 function paintConn(){
   const info = machineInfo(serverStatus ? currentScaleStatus() : null);
+  info.since = runSince();
   const key = JSON.stringify(info);
   if(key === xl.machineKey) return;
   xl.machineKey = key; xl.machine = info;
@@ -773,8 +790,49 @@ async function ensureGroupsForDoc(){
   return GROUPS_CACHE;
 }
 
+/** ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสาร ในช่วงเวลาที่เลือก — บอกก่อนกดเริ่ม และปุ่มลัดตั้งเวลาเริ่ม */
+let claimSeq = 0;
+async function refreshClaimInfo(){
+  const box = document.getElementById('dClaimInfo');
+  const sv = document.getElementById('dStart').value, ev = document.getElementById('dEnd').value;
+  const from = sv ? new Date(sv) : null, to = ev ? new Date(ev) : null;
+  if(!from || isNaN(from.getTime()) || SCALE_ID == null){ box.textContent = ''; return; }
+  if(from.getTime() >= Date.now() - 60e3 && !to){ box.textContent = 'เริ่มนับตั้งแต่ตอนนี้'; return; }
+  const my = ++claimSeq;
+  box.textContent = 'กำลังนับชิ้นที่เก็บไว้…';
+  try{
+    const st = await api(`/api/weights/scope-stats?scaleId=${SCALE_ID}&unclaimed=1&from=${encodeURIComponent(toLocalIso(from))}${to ? `&to=${encodeURIComponent(toLocalIso(to))}` : ''}`);
+    if(my !== claimSeq) return;
+    box.textContent = st.n > 0
+      ? `ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารในช่วงนี้ ${st.n.toLocaleString('en-US')} ชิ้น (${(st.first_time || '').slice(11, 16)}–${(st.last_time || '').slice(11, 16)}) จะถูกนับเข้าเอกสารนี้`
+      : 'ไม่มีชิ้นที่เก็บไว้ในช่วงนี้ที่ยังไม่มีเอกสาร';
+  }catch(err){ if(my === claimSeq) box.textContent = 'นับชิ้นที่เก็บไว้ไม่ได้: ' + err.message; }
+}
+['dStart', 'dEnd'].forEach(id => document.getElementById(id).addEventListener('change', () => void refreshClaimInfo()));
+
+/** เปิดหน้าต่าง: ค่าเริ่มต้น = ตอนนี้ — ถ้ามีชิ้นที่เก็บไว้ตั้งแต่เริ่มกะแต่ยังไม่มีเอกสาร มีปุ่มลัด "ดึงตั้งแต่ HH:MM" */
+async function offerUnclaimedShortcut(){
+  const box = document.getElementById('dClaimInfo');
+  box.textContent = '';
+  if(SCALE_ID == null) return;
+  try{
+    const from = shiftStart().start;
+    const st = await api(`/api/weights/scope-stats?scaleId=${SCALE_ID}&unclaimed=1&from=${encodeURIComponent(toLocalIso(from))}`);
+    if(!(st.n > 0) || !st.first_time) return;
+    const first = new Date(st.first_time); first.setSeconds(0, 0);
+    box.innerHTML = `เครื่องนี้เก็บข้อมูลไว้แล้ว <b>${st.n.toLocaleString('en-US')}</b> ชิ้น (ตั้งแต่ ${pad2(first.getHours())}:${pad2(first.getMinutes())}) ที่ยังไม่มีเอกสาร — `;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'btn small'; b.textContent = `ดึงมาใช้ตั้งแต่ ${pad2(first.getHours())}:${pad2(first.getMinutes())}`;
+    b.addEventListener('click', () => { document.getElementById('dStart').value = toDatetimeLocal(first).slice(0, 16); void refreshClaimInfo(); });
+    box.appendChild(b);
+  }catch(err){ /* ไม่มีปุ่มลัดก็ใช้งานได้ปกติ */ }
+}
+
 document.getElementById('btnStartDoc').addEventListener('click', async () => {
   document.getElementById('startDocErr').textContent = '';
+  document.getElementById('dStart').value = toDatetimeLocal(new Date()).slice(0, 16);
+  document.getElementById('dEnd').value = '';
+  void offerUnclaimedShortcut();
   document.getElementById('dInspector').value = '';
   document.getElementById('dRemark').value = '';
   document.getElementById('dProduct').value = '';
@@ -821,14 +879,28 @@ document.getElementById('btnStartDocConfirm').addEventListener('click', async ()
   if(!groupCode || !productCode){ document.getElementById('startDocErr').textContent = 'กรุณากรอก Group และ Product ให้ครบ'; return; }
   if(!inspectorName){ document.getElementById('startDocErr').textContent = 'กรุณาใส่ชื่อผู้ตรวจสอบ'; return; }
   // หมายเหตุ: ไม่บังคับ match กับรายการที่ค้นหาได้อีกต่อไป — พิมพ์โค้ดเองได้เลยแม้ระบบค้นหาไม่เจอ (เผื่อ datalist โหลดไม่ครบ/หาไม่เจอ)
+  // เวลาเริ่ม/จบ (ไม่บังคับ): ย้อนหลังได้ — backend ดึงชิ้นที่เก็บไว้แต่ยังไม่มีเอกสารในช่วงนั้นเข้าเอกสารนี้
+  const sv = document.getElementById('dStart').value, ev = document.getElementById('dEnd').value;
+  const startD = sv ? new Date(sv) : null, endD = ev ? new Date(ev) : null;
+  const errEl = document.getElementById('startDocErr');
+  if(startD && isNaN(startD.getTime())){ errEl.textContent = 'เวลาเริ่มไม่ถูกต้อง'; return; }
+  if(startD && startD.getTime() > Date.now() + 60e3){ errEl.textContent = 'เวลาเริ่มต้องไม่เกินเวลาปัจจุบัน'; return; }
+  if(endD && !startD){ errEl.textContent = 'ใส่เวลาเริ่มด้วย'; return; }
+  if(endD && (isNaN(endD.getTime()) || endD <= startD)){ errEl.textContent = 'เวลาถึงต้องหลังเวลาเริ่ม'; return; }
+  if(endD && endD.getTime() > Date.now() + 60e3){ errEl.textContent = 'เวลาถึงต้องไม่เกินเวลาปัจจุบัน'; return; }
+  const body = { scaleId: SCALE_ID, groupCode, productCode, inspectorName, remark };
+  if(startD && (startD.getTime() < Date.now() - 60e3 || endD)) body.startTime = toLocalIso(startD);       // ค่า "ตอนนี้" = ไม่ส่ง (เริ่มตอนกด)
+  if(endD) body.endTime = toLocalIso(endD);
+  let started = null;
   try{
-    await api('/api/sessions/start', { method:'POST', body: JSON.stringify({ scaleId: SCALE_ID, groupCode, productCode, inspectorName, remark }) });
+    started = await api('/api/sessions/start', { method:'POST', body: JSON.stringify(body) });
   }catch(err){
     // เริ่มเอกสารไม่สำเร็จจริงๆ (เช่น backend ปฏิเสธ) — แสดง error ในโมดัลตามปกติ แล้วหยุดตรงนี้
     document.getElementById('startDocErr').textContent = err.message;
     return;
   }
   // เริ่มเอกสารสำเร็จ — reload หน้าให้ "ทั้งหมด" เป็นชิ้นของเอกสารนี้ (นับจาก session_id ของแต่ละชิ้น) และกราฟ/zoom เริ่มใหม่
+  if(started && started.claimed > 0) alert(`${endD ? 'สร้างเอกสารย้อนหลังแล้ว' : 'เริ่มเอกสารแล้ว'} — ดึงชิ้นที่เก็บไว้เข้าเอกสาร ${started.claimed.toLocaleString('en-US')} ชิ้น`);
   location.reload();
 });
 
@@ -1637,11 +1709,12 @@ function xlDrawMachine(ctx, m, x0, y, limit){
   const G = [{ key:'state', parts:[[m.state.text, stCol, 700]], dot:stCol }];
   if(m.program) G.push({ key:'program', parts:[['โปรแกรม', XL_C.MUTE, 500, 6], [m.program, XL_C.INK, 700]] });
   if(m.speed) G.push({ key:'speed', parts:[['ความเร็ว', XL_C.MUTE, 500, 6], [String(m.speed.v), XL_C.INK, 700, 5], [m.speed.set != null ? `ชิ้น/นาที (ตั้งไว้ ${m.speed.set})` : 'ชิ้น/นาที', XL_C.MUTE, 500]] });
+  if(m.since) G.push({ key:'since', parts:[['เริ่มเดินตั้งแต่', XL_C.MUTE, 500, 6], [m.since.text, XL_C.INK, 700, 5], [`(${m.since.src})`, XL_C.MUTE, 500]] });
   for(const w of (m.warn || [])) G.push({ key:'warn', parts:[['⚠', XL_C.RD, 700, 5], [w, XL_C.RD, 700]] });
   const GAP = 26;
   const gw = (g, size)=> (g.dot ? 15 : 0) + g.parts.reduce((a, [t,, wt, gap]) => a + widthOf(t, size, wt || 500) + (gap || 0), 0);
   let use = G;
-  for(const drop of [null, 'program', 'speed']){
+  for(const drop of [null, 'program', 'speed', 'since']){
     if(drop) use = use.filter(g => g.key !== drop);
     for(const size of [12, 11, 10]){
       const tot = use.reduce((a, g) => a + gw(g, size), 0) + GAP*(use.length - 1);

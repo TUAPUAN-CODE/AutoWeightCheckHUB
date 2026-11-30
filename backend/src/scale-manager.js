@@ -134,10 +134,25 @@ class ScaleManager {
 
   // ------------------------------------------------------------ เอกสาร (session)
   /** กด "เริ่ม" ในหน้า Monitor/Dashboard — เลือก scale + groupCode + productCode + ชื่อผู้ตรวจสอบ + หมายเหตุ แล้วเปิดเอกสารใหม่ */
-  async startSession(scaleId, groupCode, productCode, inspectorName, remark) {
+  /**
+   * เริ่มเอกสาร
+   *  opts.startTime — เวลาเริ่มย้อนหลังได้: ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารตั้งแต่เวลานั้นถูกดึงเข้าเอกสารนี้ (นับต่อจากนั้นด้วย)
+   *  opts.endTime   — ใส่แล้ว = เอกสารย้อนหลังที่จบแล้ว (ดึงเฉพาะชิ้นในช่วง startTime–endTime แล้วปิดเอกสารเลย ไม่กระทบเอกสารที่กำลังรัน)
+   */
+  async startSession(scaleId, groupCode, productCode, inspectorName, remark, opts = {}) {
     const reader = this.get(scaleId);
     if (!reader) throw new Error('ไม่พบเครื่องชั่งนี้');
-    if (reader.activeSessionId) throw new Error('เครื่องนี้มีเอกสารที่กำลังทำงานอยู่แล้ว กรุณากดหยุดก่อน');
+    const now = new Date();
+    const startTime = opts.startTime ? new Date(opts.startTime) : now;
+    const endTime = opts.endTime ? new Date(opts.endTime) : null;
+    if (Number.isNaN(startTime.getTime())) throw new Error('เวลาเริ่มไม่ถูกต้อง');
+    if (startTime.getTime() > now.getTime() + 60e3) throw new Error('เวลาเริ่มต้องไม่เกินเวลาปัจจุบัน');
+    if (endTime) {
+      if (Number.isNaN(endTime.getTime())) throw new Error('เวลาสิ้นสุดไม่ถูกต้อง');
+      if (endTime <= startTime) throw new Error('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
+      if (endTime.getTime() > now.getTime() + 60e3) throw new Error('เวลาสิ้นสุดต้องไม่เกินเวลาปัจจุบัน');
+    }
+    if (!endTime && reader.activeSessionId) throw new Error('เครื่องนี้มีเอกสารที่กำลังทำงานอยู่แล้ว กรุณากดหยุดก่อน');
 
     let spec = {};
     try {
@@ -147,23 +162,40 @@ class ScaleManager {
       logger.warn(`ดึง spec จาก DB(WC) ไม่ได้ (จะเริ่มเอกสารต่อโดยไม่มี spec snapshot): ${err.message}`);
     }
 
-    const now = new Date();
-    const { shift: sh, reportDate } = shift.classify(now);
+    const { shift: sh, reportDate } = shift.classify(startTime);
 
     const sessionId = await db.createSession({
       scaleId,
       groupCode,
       productCode,
       spec,
-      startTime: now,
+      startTime,
       shift: sh,
       reportDate: shift.toIsoDate(reportDate),
       inspectorName,
       remark,
     });
 
-    reader.attachSession(sessionId, groupCode, productCode, now);
-    return db.getSession(sessionId);
+    const table = reader.tableName || null;
+    let claimed = 0;
+    if (endTime) {
+      // เอกสารย้อนหลังที่จบแล้ว: ดึงชิ้นในช่วงนี้ แล้วปิด (สรุปผลจาก session_id)
+      claimed = await db.claimUnassignedPieces({ scaleId, sessionId, from: startTime, to: endTime, tableName: table });
+      await db.closeSession(sessionId, endTime, table);
+    } else {
+      // เริ่มแล้วเดินต่อ: tag ชิ้นใหม่ก่อน แล้วค่อยดึงชิ้นเก่าตั้งแต่เวลาเริ่ม (ไม่เหลือช่องว่างระหว่างสองขั้น)
+      reader.attachSession(sessionId, groupCode, productCode, startTime);
+      if (startTime.getTime() < now.getTime() - 1000) {
+        claimed = await db.claimUnassignedPieces({ scaleId, sessionId, from: startTime, tableName: table });
+        // ชิ้นที่อ่านก่อน attach แต่ยังค้างคิวบันทึก — ดึงซ้ำอีกครั้งหลังคิวเขียนเสร็จ
+        setTimeout(() => {
+          db.claimUnassignedPieces({ scaleId, sessionId, from: startTime, tableName: table })
+            .catch((err) => logger.warn(`ดึงชิ้นเข้าเอกสาร #${sessionId} รอบสอง ไม่สำเร็จ: ${err.message}`));
+        }, 4000).unref();
+      }
+    }
+    const session = await db.getSession(sessionId);
+    return Object.assign(session, { claimed });
   }
 
   /** กด "หยุด" — ปิดเอกสาร คำนวณสรุปผล */

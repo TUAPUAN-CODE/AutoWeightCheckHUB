@@ -181,13 +181,15 @@ router.get('/codes/products', async (req, res) => {
 
 // ================================================================= sessions
 router.post('/sessions/start', async (req, res) => {
-  const { scaleId, groupCode, productCode, inspectorName, remark } = req.body || {};
+  const { scaleId, groupCode, productCode, inspectorName, remark, startTime, endTime } = req.body || {};
   if (!scaleId || !groupCode || !productCode) {
     return res.status(400).json({ error: 'ต้องมี scaleId, groupCode, productCode' });
   }
+  if (endTime && !startTime) return res.status(400).json({ error: 'เอกสารย้อนหลังต้องระบุเวลาเริ่มด้วย' });
   try {
-    const session = await manager.startSession(Number(scaleId), groupCode, productCode, inspectorName, remark);
-    res.status(201).json({ session });
+    // startTime ย้อนหลังได้ → ดึงชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารเข้าเอกสารนี้ · endTime ด้วย = เอกสารย้อนหลังที่จบแล้ว
+    const session = await manager.startSession(Number(scaleId), groupCode, productCode, inspectorName, remark, { startTime, endTime });
+    res.status(201).json({ session, claimed: session.claimed || 0 });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -350,26 +352,40 @@ router.get('/weights/scope-stats', async (req, res) => {
   const sessionId = /^\d+$/.test(String(req.query.sessionId ?? '')) ? Number(req.query.sessionId) : null;
   const from = sessionId == null ? new Date(req.query.from) : null;
   const to = sessionId == null && req.query.to ? new Date(req.query.to) : null;
+  const unclaimed = sessionId == null && req.query.unclaimed === '1';      // เฉพาะชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสาร
   if (sessionId == null && (!from || Number.isNaN(from.getTime()))) return res.status(400).json({ error: 'ต้องระบุ sessionId หรือ from' });
   if (to && Number.isNaN(to.getTime())) return res.status(400).json({ error: 'to ต้องเป็นวันเวลาที่ถูกต้อง' });
-  const pack = (pairs, lastId, source, extra) => {
+  const pack = (pairs, lastId, source, firstT, lastT, utc) => {
     let n = 0;
     for (const p of pairs) n += p[1];
-    return { source, n, last_id: lastId, values: pairs, ...extra };
+    const nv = (d) => (d instanceof Date && !Number.isNaN(d.getTime()) ? naive(d, utc) : null);
+    return { source, n, last_id: lastId, first_time: nv(firstT), last_time: nv(lastT), values: pairs };
   };
   const memory = () => {
     const rows = memoryForScale(scaleId, (r) => r.memoryHistory(config.memoryBufferSize))
-      .filter((r) => (sessionId != null ? Number(r.session_id) === sessionId : r.time_stamp >= from && (!to || r.time_stamp <= to)));
-    const m = new Map(); let lastId = 0;
-    for (const r of rows) { const w = Number(r.weight); if (!Number.isFinite(w)) continue; m.set(w, (m.get(w) || 0) + 1); if (Number(r.id) > lastId) lastId = Number(r.id); }
-    return pack([...m.entries()], lastId, 'memory');
+      .filter((r) => (sessionId != null ? Number(r.session_id) === sessionId
+        : r.time_stamp >= from && (!to || r.time_stamp <= to) && (!unclaimed || r.session_id == null)));
+    const m = new Map(); let lastId = 0; let firstT = null; let lastT = null;
+    for (const r of rows) {
+      const w = Number(r.weight); if (!Number.isFinite(w)) continue;
+      m.set(w, (m.get(w) || 0) + 1);
+      if (Number(r.id) > lastId) lastId = Number(r.id);
+      if (!firstT || r.time_stamp < firstT) firstT = r.time_stamp;
+      if (!lastT || r.time_stamp > lastT) lastT = r.time_stamp;
+    }
+    return pack([...m.entries()], lastId, 'memory', firstT, lastT, false);
   };
   if (config.dbEnabled) {
     try {
-      const recs = await db.fetchScopeStats({ scaleId, sessionId, from, to, tableName: manager.tableFor(scaleId) });
-      let lastId = 0;
-      const pairs = recs.map((r) => { const id = Number(r.max_id); if (id > lastId) lastId = id; return [Number(r.weight), Number(r.c)]; });
-      return res.json(pack(pairs, lastId, 'db'));
+      const recs = await db.fetchScopeStats({ scaleId, sessionId, from, to, unclaimed, tableName: manager.tableFor(scaleId) });
+      let lastId = 0; let firstT = null; let lastT = null;
+      const pairs = recs.map((r) => {
+        const id = Number(r.max_id); if (id > lastId) lastId = id;
+        if (r.min_ts && (!firstT || r.min_ts < firstT)) firstT = r.min_ts;
+        if (r.max_ts && (!lastT || r.max_ts > lastT)) lastT = r.max_ts;
+        return [Number(r.weight), Number(r.c)];
+      });
+      return res.json(pack(pairs, lastId, 'db', firstT, lastT, config.db.useUtc));
     } catch (err) {
       logger.error(`weights/scope-stats DB failed, fallback memory: ${err.message}`);
       return res.json({ ...memory(), db_error: err.message });
