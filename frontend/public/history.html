@@ -320,9 +320,9 @@ $('btnEditTimeSave').addEventListener('click', async () => {
   const remark = $('eRemark').value.trim();
   if(!startVal){ $('editTimeErr').textContent = 'กรุณาใส่เวลาเริ่ม'; return; }
   try{
-    await api(`/api/sessions/${editingDocId}`, { method:'PUT', body: JSON.stringify({
-      startTime: startVal, endTime: endVal || null, inspectorName, remark,
-    })});
+    await api(`/api/sessions/${editingDocId}`, { method:'PUT',
+      headers:{ accept:'application/json', 'content-type':'application/json', 'x-edit-password': encodeURIComponent(password) },
+      body: JSON.stringify({ startTime: startVal, endTime: endVal || null, inspectorName, remark }) });
     $('editTimeModal').classList.remove('open');
     await load();
   }catch(err){

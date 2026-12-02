@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ผู้ใช้ — Auto Weight</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="assets/theme.css">
+<style>
+  .wrap{max-width:1200px; margin:0 auto; padding:20px 16px 40px;}
+  .head{display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
+  .head h1{margin:0; font-size:22px; letter-spacing:-.01em;}
+  .head .sp{flex:1;}
+  .tabs{display:flex; gap:6px; margin-bottom:12px;}
+  .tabs button.on{background:var(--blue-600); border-color:var(--blue-600); color:#fff;}
+  table{width:100%; border-collapse:collapse; font-size:13.5px;}
+  th, td{padding:10px 12px; border-bottom:1px solid var(--hairline); text-align:left; vertical-align:middle;}
+  th{font-size:12px; color:var(--ink-3); font-weight:600; background:var(--surface-2); position:sticky; top:0;}
+  .tbl{background:var(--surface); border:1px solid var(--hairline); border-radius:var(--radius); overflow:auto; max-height:70vh;}
+  .tag{display:inline-block; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:600;}
+  .tag.admin{background:#EDE9FE; color:#5B21B6;} .tag.qc{background:#DBEAFE; color:#1D4ED8;} .tag.viewer{background:var(--idle-bg); color:var(--ink-2);}
+  .tag.off{background:var(--bad-bg); color:var(--bad);} .tag.lock{background:var(--caution-bg); color:var(--caution);}
+  .acts{display:flex; gap:6px; flex-wrap:wrap;}
+  .bad{color:var(--bad); font-weight:600;} .muted{color:var(--ink-3);}
+  .note{font-size:12.5px; color:var(--ink-3); margin:8px 0 0;}
+  #err{color:var(--bad); font-size:13px; min-height:18px;}
+</style>
+</head>
+<body data-page="users">
+<script src="assets/app-header.js"></script>
+<main class="wrap">
+  <div class="head">
+    <h1>ผู้ใช้ &amp; บันทึกการใช้งาน</h1>
+    <span class="sp"></span>
+    <button class="btn primary" id="btnAdd" type="button">+ เพิ่มผู้ใช้</button>
+  </div>
+  <div class="tabs">
+    <button class="btn small on" data-tab="users" type="button">บัญชีผู้ใช้</button>
+    <button class="btn small" data-tab="audit" type="button">บันทึกการใช้งาน (Audit log)</button>
+  </div>
+  <div id="err" role="alert"></div>
+
+  <section id="tabUsers">
+    <div class="tbl"><table>
+      <thead><tr><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th>สถานะ</th><th>เข้าระบบล่าสุด</th><th></th></tr></thead>
+      <tbody id="users"></tbody>
+    </table></div>
+    <p class="note">สิทธิ์: <b>viewer</b> ดูอย่างเดียว · <b>qc</b> เริ่ม/หยุด/แก้เอกสาร ปรับค่า · <b>admin</b> เพิ่ม/ลบเครื่องชั่ง จัดการผู้ใช้ ดูบันทึก — รหัสผ่านที่ admin ตั้งให้ ผู้ใช้ต้องเปลี่ยนเองตอนเข้าระบบครั้งแรก</p>
+  </section>
+
+  <section id="tabAudit" hidden>
+    <div class="tbl"><table>
+      <thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>คำขอ</th><th>ผล</th><th>IP</th><th>รายละเอียด</th></tr></thead>
+      <tbody id="audit"></tbody>
+    </table></div>
+  </section>
+</main>
+
+<div class="modal-backdrop" id="mUser">
+  <form class="modal" id="fUser" style="max-width:420px" autocomplete="off">
+    <h3 id="mTitle">เพิ่มผู้ใช้</h3>
+    <div class="modal-sub" id="mSub"></div>
+    <label for="fName">ชื่อผู้ใช้ (A-Z a-z 0-9 . _ -)</label><input id="fName" maxlength="50">
+    <label for="fDisp">ชื่อที่แสดง</label><input id="fDisp" maxlength="100">
+    <label for="fRole">สิทธิ์</label>
+    <select id="fRole"><option value="viewer">viewer — ดูอย่างเดียว</option><option value="qc" selected>qc — บันทึก/แก้ไขเอกสาร</option><option value="admin">admin — ผู้ดูแลระบบ</option></select>
+    <label for="fPw">รหัสผ่าน <span class="muted" id="fPwHint"></span></label><input id="fPw" type="password" autocomplete="new-password" maxlength="128">
+    <label style="display:flex; align-items:center; gap:8px" id="fActiveRow"><input type="checkbox" id="fActive" checked> ใช้งานได้</label>
+    <div id="mErr" class="bad" style="margin-top:10px; font-size:13px"></div>
+    <div class="actions"><button class="btn" type="button" id="mCancel">ยกเลิก</button><button class="btn primary" type="submit">บันทึก</button></div>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  let users = [];
+  let editing = null;
+
+  async function api(path, opts) {
+    const r = await fetch(path, Object.assign({ cache: 'no-store', headers: { accept: 'application/json', 'content-type': 'application/json' } }, opts || {}));
+    let b = {}; try { b = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+    return b;
+  }
+  const fmt = (d) => (d ? new Date(d).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'medium' }) : '—');
+  // ทุกค่าที่มาจากผู้ใช้ใส่ผ่าน textContent เท่านั้น (กัน XSS)
+  function cell(text, cls) { const td = document.createElement('td'); if (cls) td.className = cls; td.textContent = text == null ? '' : String(text); return td; }
+  function tag(text, cls) { const s = document.createElement('span'); s.className = 'tag ' + cls; s.textContent = text; return s; }
+
+  async function loadUsers() {
+    users = (await api('/api/auth/users')).users;
+    const tb = $('users'); tb.textContent = '';
+    for (const u of users) {
+      const tr = document.createElement('tr');
+      tr.append(cell(u.username), cell(u.display_name || ''));
+      const r = document.createElement('td'); r.append(tag(u.role, u.role)); tr.append(r);
+      const st = document.createElement('td');
+      st.append(u.active ? tag('ใช้งาน', 'qc') : tag('ปิดใช้งาน', 'off'));
+      if (u.locked) { st.append(' '); st.append(tag('ถูกล็อก', 'lock')); }
+      tr.append(st, cell(fmt(u.last_login_at), 'muted'));
+      const a = document.createElement('td'); a.className = 'acts';
+      const b1 = document.createElement('button'); b1.className = 'btn small'; b1.type = 'button'; b1.textContent = 'แก้ไข'; b1.onclick = () => openForm(u); a.append(b1);
+      if (u.locked) { const b2 = document.createElement('button'); b2.className = 'btn small'; b2.type = 'button'; b2.textContent = 'ปลดล็อก'; b2.onclick = () => update(u.id, { unlock: true }); a.append(b2); }
+      tr.append(a);
+      tb.append(tr);
+    }
+  }
+
+  async function loadAudit() {
+    const rows = (await api('/api/auth/audit?limit=500')).rows;
+    const tb = $('audit'); tb.textContent = '';
+    for (const x of rows) {
+      const tr = document.createElement('tr');
+      const bad = /fail|lock|forbidden|csrf|denied/.test(x.action);
+      tr.append(cell(fmt(x.at), 'muted'), cell(x.username || '—'), cell(x.action, bad ? 'bad' : ''), cell(`${x.method || ''} ${x.path || ''}`), cell(x.status ?? ''), cell(x.ip || ''), cell(x.detail || '', 'muted'));
+      tb.append(tr);
+    }
+  }
+
+  function openForm(u) {
+    editing = u || null;
+    $('mTitle').textContent = u ? `แก้ไขผู้ใช้ ${u.username}` : 'เพิ่มผู้ใช้';
+    $('mSub').textContent = u ? 'เว้นรหัสผ่านว่างไว้ถ้าไม่ต้องการเปลี่ยน · เปลี่ยนสิทธิ์/รหัส = ผู้ใช้ต้องเข้าระบบใหม่' : 'ผู้ใช้ต้องเปลี่ยนรหัสเองตอนเข้าระบบครั้งแรก';
+    $('fName').value = u ? u.username : ''; $('fName').disabled = Boolean(u);
+    $('fDisp').value = u ? u.display_name || '' : '';
+    $('fRole').value = u ? u.role : 'qc';
+    $('fPw').value = '';
+    $('fPwHint').textContent = u ? '(ว่าง = ไม่เปลี่ยน)' : '(≥ 8 ตัว, 3 ใน 4 แบบ)';
+    $('fActive').checked = u ? u.active : true; $('fActiveRow').hidden = !u;
+    $('mErr').textContent = '';
+    $('mUser').classList.add('open');
+    (u ? $('fDisp') : $('fName')).focus();
+  }
+
+  async function update(id, body) {
+    try { await api(`/api/auth/users/${id}`, { method: 'PUT', body: JSON.stringify(body) }); await loadUsers(); }
+    catch (e) { $('err').textContent = e.message; }
+  }
+
+  $('fUser').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      if (editing) {
+        const body = { display_name: $('fDisp').value.trim(), role: $('fRole').value, active: $('fActive').checked };
+        if ($('fPw').value) body.password = $('fPw').value;
+        await api(`/api/auth/users/${editing.id}`, { method: 'PUT', body: JSON.stringify(body) });
+      } else {
+        await api('/api/auth/users', { method: 'POST', body: JSON.stringify({ username: $('fName').value.trim(), display_name: $('fDisp').value.trim(), role: $('fRole').value, password: $('fPw').value }) });
+      }
+      $('mUser').classList.remove('open');
+      await loadUsers();
+    } catch (err) { $('mErr').textContent = err.message; }
+  });
+  $('mCancel').addEventListener('click', () => $('mUser').classList.remove('open'));
+  $('btnAdd').addEventListener('click', () => openForm(null));
+
+  document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
+    $('tabUsers').hidden = b.dataset.tab !== 'users';
+    $('tabAudit').hidden = b.dataset.tab !== 'audit';
+    $('btnAdd').hidden = b.dataset.tab !== 'users';
+    $('err').textContent = '';
+    (b.dataset.tab === 'users' ? loadUsers() : loadAudit()).catch((e) => { $('err').textContent = e.message; });
+  }));
+
+  window.AW_ME.then((me) => {
+    if (!me || me.role !== 'admin') { $('err').textContent = 'หน้านี้สำหรับผู้ดูแลระบบ (admin) เท่านั้น'; $('btnAdd').hidden = true; return; }
+    loadUsers().catch((e) => { $('err').textContent = e.message; });
+  });
+})();
+</script>
+</body>
+</html>

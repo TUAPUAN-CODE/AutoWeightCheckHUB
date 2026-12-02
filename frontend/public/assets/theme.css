@@ -353,3 +353,29 @@ table.table tbody tr:hover td{background:var(--blue-25);}
 ::-webkit-scrollbar-thumb:hover{background:#B9C3D2;}
 
 @media print{ #appbar{display:none !important;} }
+
+/* ---------- เมนูผู้ใช้ (login) ---------- */
+#appbar .ab-user{position:relative;}
+#appbar .ab-user-btn{gap:6px; max-width:150px; padding:0 12px;}
+#appbar .ab-user-btn .ab-user-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#appbar .ab-user-menu{display:none; position:absolute; right:0; top:calc(100% + 8px); min-width:240px; z-index:1500;
+  background:var(--surface); border:1px solid var(--hairline); border-radius:var(--radius); box-shadow:var(--shadow-lg); padding:6px;}
+#appbar .ab-user.open .ab-user-menu{display:block; animation:awFade .12s ease;}
+#appbar .ab-user-head{padding:10px 12px 8px; border-bottom:1px solid var(--hairline); margin-bottom:4px;}
+#appbar .ab-user-head b{display:block; font-size:13.5px; color:var(--ink);}
+#appbar .ab-user-head small{font-size:12px; color:var(--ink-3);}
+#appbar .ab-user-menu a, #appbar .ab-user-menu button{display:flex; align-items:center; gap:10px; width:100%; padding:9px 12px; border-radius:8px;
+  font:inherit; font-size:13.5px; color:var(--ink); background:none; border:0; text-decoration:none; cursor:pointer; text-align:left;}
+#appbar .ab-user-menu a:hover, #appbar .ab-user-menu button:hover{background:var(--surface-2);}
+#appbar .ab-user-menu .i{width:16px; height:16px; color:var(--ink-2);}
+#appbar .ab-user-menu [hidden]{display:none;}
+#appbar .ab-user-menu .ab-logout{color:var(--bad);} #appbar .ab-user-menu .ab-logout .i{color:var(--bad);}
+@media (max-width:760px){ #appbar .ab-user-btn .ab-user-name{display:none;} #appbar .ab-user-btn{width:38px; padding:0;} }
+/* ปุ่มที่ต้องเป็น admin — ซ่อนจากบัญชีอื่น (server ปฏิเสธอยู่แล้ว แค่ไม่ให้เห็นปุ่มที่กดไม่ได้) */
+:root[data-role]:not([data-role="admin"]) #btnAddScale,
+:root[data-role]:not([data-role="admin"]) [data-action="delete"],
+:root[data-role]:not([data-role="admin"]) [data-action="edit"],
+:root[data-role]:not([data-role="admin"]) [data-action="enable"],
+:root[data-role]:not([data-role="admin"]) [data-admin-only]{display:none !important;}
+:root[data-role="viewer"] [data-action="start"], :root[data-role="viewer"] [data-action="stop"],
+:root[data-role="viewer"] [data-action="edittime"], :root[data-role="viewer"] [data-qc-only]{display:none !important;}

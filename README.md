@@ -19,8 +19,8 @@ DEVICE_PORT=1052
 
 DB_SERVER=172.48.0.115       # แก้เป็น host จริงของ SQL Server ที่รัน AUTO_WEIGHT DB
 DB_NAME=AUTO_WEIGHT
-DB_USER=PFCMv2
-DB_PASSWORD=***REMOVED***
+DB_USER=<ชื่อบัญชี>
+DB_PASSWORD=<รหัสผ่าน — ใส่ใน .env เท่านั้น>
 ```
 
 ## รัน

@@ -692,7 +692,11 @@ async function deleteScale(scaleId){
   const label = scale ? `"${scaleTitle(scale)}" (${scale.ip}:${scale.port})` : `เครื่อง #${scaleId}`;
   if(!confirm(`ยืนยันลบเครื่องชั่ง ${label}?\n\nถ้าเครื่องนี้ยังไม่มีประวัติเอกสาร/ค่าน้ำหนักเลย จะลบออกจากทะเบียนถาวร\nถ้ามีประวัติอยู่แล้ว ระบบจะ "ปิดใช้งาน" แทน (หยุดเชื่อมต่อ + ซ่อนจากรายการ) เพื่อไม่ให้ประวัติเก่าหาย`)) return;
   try{
-    const result = await api(`/api/scales/${scaleId}`, { method:'DELETE' });
+    // ลบ = รายการอันตราย: server ขอรหัสผ่านของบัญชีที่ login อยู่ยืนยันซ้ำ (ส่งใน header ไม่อยู่ใน URL/log)
+    const pw = await awAskPassword('ยืนยันการลบเครื่องชั่ง', label);
+    if(pw === null) return;
+    const result = await api(`/api/scales/${scaleId}`, { method:'DELETE',
+      headers:{ accept:'application/json', 'content-type':'application/json', 'x-confirm-password': encodeURIComponent(pw) } });
     if(result.disabled) alert(`เครื่องนี้มีประวัติอยู่แล้ว จึงถูก "ปิดใช้งาน" แทนการลบถาวร (ข้อมูลเก่ายังอยู่ครบในหน้าประวัติ)`);
     await loadScales();
   }catch(err){

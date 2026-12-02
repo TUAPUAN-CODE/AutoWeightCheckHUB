@@ -12,6 +12,7 @@
  * รันด้วย:  npm start   หรือ   pm2 start ecosystem.config.js
  */
 
+const crypto = require('crypto');
 const express = require('express');
 const cors = require('cors');
 
@@ -20,15 +21,49 @@ const logger = require('./src/logger');
 const routes = require('./src/routes');
 const manager = require('./src/scale-manager');
 const db = require('./src/db');
+const auth = require('./src/security/auth');
 
 const app = express();
+app.disable('x-powered-by'); // ไม่บอกว่าใช้ Express (ลดข้อมูลให้ผู้โจมตี)
+app.set('etag', false);
 
-app.use(cors());
-app.use(express.json());
+// ---- security headers ของ API (JSON) ----
+app.use((req, res, next) => {
+  req.id = crypto.randomBytes(6).toString('hex');
+  res.set({
+    'X-Request-Id': req.id,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+    'Cache-Control': 'no-store',
+  });
+  next();
+});
 
-app.use('/api', routes);
-// alias ให้เข้ากันได้กับ endpoint เดิมของฝั่ง Python (/status, /recent, /start, /stop)
-app.use('/', routes);
+// CORS: เดิมเปิดให้ทุกเว็บ (*) — ตอนนี้อนุญาตเฉพาะ origin ที่ตั้งใน TRUSTED_ORIGINS (หน้าเว็บปกติเรียกผ่าน proxy origin เดียวกัน ไม่ต้องใช้ CORS)
+app.use(cors({ origin: (o, cb) => cb(null, Boolean(o) && auth.CFG.trustedOrigins.includes(o.replace(/\/$/, ''))), credentials: true }));
+app.use(express.json({ limit: '256kb' }));
+
+// error 5xx: ไม่ส่งรายละเอียดภายใน (ชื่อเครื่อง DB, SQL error) ให้ผู้ใช้ — ส่งรหัสอ้างอิงแทน แล้วเก็บข้อความจริงใน log
+app.use((req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (res.statusCode >= 500 && body && typeof body === 'object' && body.error && process.env.EXPOSE_ERRORS !== 'true') {
+      logger.error(`[${req.id}] ${req.method} ${req.originalUrl.split('?')[0]} -> ${res.statusCode}: ${body.error}`);
+      return json({ error: `เกิดข้อผิดพลาดในระบบ (รหัสอ้างอิง ${req.id})`, ref: req.id });
+    }
+    return json(body);
+  };
+  next();
+});
+
+// ทุก endpoint ผ่านตัวตรวจสิทธิ์ก่อน (login / role / rate limit / CSRF / audit)
+const guard = auth.guard();
+app.use('/api', guard, express.Router().use('/auth', auth.router), routes);
+// alias ให้เข้ากันได้กับ endpoint เดิมของฝั่ง Python (/status, /recent, /start, /stop) — ผ่านตัวตรวจสิทธิ์เหมือนกัน
+app.use('/', guard, express.Router().use('/auth', auth.router), routes);
 
 app.get('/', (_req, res) => {
   res.json({
@@ -65,13 +100,18 @@ app.get('/', (_req, res) => {
 app.use((req, res) => res.status(404).json({ error: `ไม่พบ endpoint ${req.method} ${req.path}` }));
 
 // eslint-disable-next-line no-unused-vars
-app.use((err, _req, res, _next) => {
-  logger.error(`Unhandled: ${err.stack || err.message}`);
+app.use((err, req, res, _next) => {
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'รูปแบบข้อมูล (JSON) ไม่ถูกต้อง' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'ข้อมูลที่ส่งมาใหญ่เกินไป' });
+  logger.error(`[${req.id}] Unhandled: ${err.stack || err.message}`);
   res.status(500).json({ error: err.message });
 });
 
-const server = app.listen(config.port, '0.0.0.0', async () => {
-  logger.info(`HTTP listening on http://0.0.0.0:${config.port}`);
+// BACKEND_HOST=127.0.0.1 = รับเฉพาะจาก frontend proxy ในเครื่องเดียวกัน (แนะนำ) · ค่าเดิม 0.0.0.0 = ทุกเครื่องในเครือข่าย
+const HOST = process.env.BACKEND_HOST || '0.0.0.0';
+const server = app.listen(config.port, HOST, async () => {
+  logger.info(`HTTP listening on http://${HOST}:${config.port}`);
+  await auth.init();
   logger.info(`DB      ${config.db.server}:${config.db.port}/${config.db.database} (enabled=${config.dbEnabled})`);
   logger.info(`DB(WC)  ${config.dbWc.enabled ? `${config.dbWc.server}:${config.dbWc.port}/${config.dbWc.database}` : 'disabled'}`);
   await manager.init(); // โหลดเครื่องชั่งทั้งหมดจาก dbo.Scales แล้วเปิดการเชื่อมต่อ

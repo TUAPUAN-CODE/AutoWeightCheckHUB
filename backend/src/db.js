@@ -973,6 +973,8 @@ async function close() {
 }
 
 module.exports = {
+  getPool,
+  sql,
   insertWeight,
   fetchRecent,
   fetchHistory,

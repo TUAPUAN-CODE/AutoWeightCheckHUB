@@ -9,6 +9,7 @@ const manager = require('./scale-manager');
 const shift = require('./shift');
 const logger = require('./logger');
 const summary = require('./summary');
+const { requirePasswordConfirm } = require('./security/auth');
 
 const router = express.Router();
 
@@ -150,7 +151,9 @@ router.put('/scales/:id', requireIntParam('id'), async (req, res) => {
   }
 });
 
-router.delete('/scales/:id', requireIntParam('id'), async (req, res) => {
+// ลบเครื่องชั่ง = admin เท่านั้น (ตรวจที่ security/auth.js) + ต้องใส่รหัสผ่านตัวเองยืนยันซ้ำ (header X-Confirm-Password)
+// ถ้าเครื่องมีประวัติอยู่แล้ว FK ใน SQL Server ไม่ยอมให้ลบ → ระบบ "ปิดใช้งาน" แทน ข้อมูลน้ำหนัก/เอกสารเก่าไม่หาย
+router.delete('/scales/:id', requireIntParam('id'), requirePasswordConfirm(), async (req, res) => {
   try {
     const result = await manager.removeScale(req.params.id);
     res.json({ ok: true, ...result });
@@ -370,6 +373,13 @@ router.put('/sessions/:id', requireIntParam('id'), async (req, res) => {
   try {
     const current = await db.getSession(req.params.id);
     if (!current) return res.status(404).json({ error: 'ไม่พบเอกสารนี้' });
+    // เอกสารที่ปิดแล้ว (หน้าประวัติ) ต้องใส่รหัสแก้ไข Itc#<ปี ค.ศ.> — เดิมตรวจแค่ในหน้าเว็บ เรียก API ตรงก็ข้ามได้ ตอนนี้ตรวจที่ server ด้วย
+    // admin แก้ได้โดยไม่ต้องใช้รหัสนี้ · เอกสารที่กำลังเดินอยู่ (หน้า Monitor / Dashboard) แก้ได้ตามเดิม
+    if (current.end_time && !(req.user && req.user.role === 'admin')) {
+      let given = '';
+      try { given = decodeURIComponent(String(req.headers['x-edit-password'] || '')); } catch { given = ''; }
+      if (given !== `Itc#${new Date().getFullYear()}`) return res.status(403).json({ error: 'รหัสผ่านแก้ไขเอกสารไม่ถูกต้อง', code: 'EDIT_PASSWORD' });
+    }
     const session = await db.updateSessionTimes(req.params.id, {
       startTime: startTime ? new Date(startTime) : undefined,
       endTime: endTime === null ? null : endTime ? new Date(endTime) : undefined,

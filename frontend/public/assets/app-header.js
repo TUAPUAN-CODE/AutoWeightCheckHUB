@@ -13,10 +13,46 @@
 (function () {
   const base = location.pathname.replace(/\/[^/]*$/, '');
   window.AW_BASE = base;
-  if (!base || typeof window.fetch !== 'function') return;
+  if (typeof window.fetch !== 'function') return;
   const orig = window.fetch.bind(window);
-  window.fetch = (input, init) => orig(typeof input === 'string' && input.startsWith('/api/') ? base + input : input, init);
+  let redirecting = false;
+  window.fetch = async (input, init) => {
+    const isApi = typeof input === 'string' && (input.startsWith('/api/') || input.startsWith('api/'));
+    const url = typeof input === 'string' && input.startsWith('/api/') ? base + input : input;
+    const res = await orig(url, init);
+    // session หมดอายุ / ถูกบังคับออก → พาไปหน้า login แล้วกลับมาหน้าเดิม (ครั้งเดียว ไม่วนซ้ำทุก request)
+    if (isApi && !redirecting && (res.status === 401 || res.status === 403)) {
+      const code = await res.clone().json().then((b) => b && b.code).catch(() => null);
+      const here = encodeURIComponent((location.pathname.split('/').pop() || 'monitor.html') + location.search);
+      if (code === 'AUTH_REQUIRED') { redirecting = true; location.replace(`login.html?next=${here}`); }
+      else if (code === 'PASSWORD_CHANGE_REQUIRED') { redirecting = true; location.replace(`login.html?change=1&next=${here}`); }
+    }
+    return res;
+  };
 })();
+
+// ---- ผู้ใช้ที่ login อยู่ (ใช้ซ่อนปุ่มที่บัญชีนี้ไม่มีสิทธิ์ — สิทธิ์จริงตรวจที่ server ทุกครั้ง) ----
+window.AW_ME = fetch('/api/auth/me', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => (b && b.user) || null).catch(() => null);
+
+/** กล่องถามรหัสผ่าน (แทน prompt() ที่แสดงรหัสเป็นตัวอักษร) → Promise<string|null> */
+window.awAskPassword = function (title, sub) {
+  return new Promise((resolve) => {
+    const bd = document.createElement('div');
+    bd.className = 'modal-backdrop open';
+    bd.innerHTML = `<form class="modal" style="max-width:380px" autocomplete="off">
+        <h3></h3><div class="modal-sub"></div>
+        <label>รหัสผ่านของบัญชีคุณ</label><input type="password" autocomplete="current-password" maxlength="128" required>
+        <div class="actions"><button class="btn" type="button" data-x>ยกเลิก</button><button class="btn danger solid" type="submit">ยืนยัน</button></div>
+      </form>`;
+    bd.querySelector('h3').textContent = title || 'ยืนยันรหัสผ่าน';
+    bd.querySelector('.modal-sub').textContent = sub || '';
+    const done = (v) => { bd.remove(); resolve(v); };
+    bd.querySelector('[data-x]').addEventListener('click', () => done(null));
+    bd.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); done(bd.querySelector('input').value); });
+    document.body.appendChild(bd);
+    bd.querySelector('input').focus();
+  });
+};
 
 (function () {
   const SPRITE = 'assets/icons.svg';
@@ -87,6 +123,15 @@
             <select class="ab-lang" id="abLang" aria-label="ภาษา">${LANGS.map((l) => `<option value="${l.key}"${l.key === lang ? ' selected' : ''}>${l.label}</option>`).join('')}</select>
           </label>
           <button class="btn icon-only ab-theme" id="abTheme" type="button" title="สลับโหมดมืด / สว่าง" aria-label="สลับโหมดมืด / สว่าง">${icon(theme === 'dark' ? 'sun' : 'moon')}</button>
+          <div class="ab-user" id="abUser" hidden>
+            <button class="btn ab-user-btn" type="button" aria-haspopup="menu" aria-expanded="false">${icon('user')}<span class="ab-user-name"></span></button>
+            <div class="ab-user-menu" role="menu">
+              <div class="ab-user-head"><b class="ab-user-full"></b><small class="ab-user-role"></small></div>
+              <a role="menuitem" class="ab-pw" href="#">${icon('key')}<span>เปลี่ยนรหัสผ่าน</span></a>
+              <a role="menuitem" class="ab-admin" href="users.html" hidden>${icon('users')}<span>ผู้ใช้ &amp; บันทึกการใช้งาน</span></a>
+              <button role="menuitem" type="button" class="ab-logout">${icon('logout')}<span>ออกจากระบบ</span></button>
+            </div>
+          </div>
           <button class="btn icon-only ab-menu-btn" type="button" aria-label="เปิดเมนู" aria-expanded="false">${icon('menu')}</button>
         </div>
       </div>
@@ -123,6 +168,35 @@
     store.set('aw-theme', next);
     themeBtn.innerHTML = icon(next === 'dark' ? 'sun' : 'moon');
     window.dispatchEvent(new Event('themechange')); // ให้กราฟ canvas วาดใหม่ด้วยสีของธีม
+  });
+
+  // ---- เมนูผู้ใช้: ชื่อ / role / เปลี่ยนรหัส / จัดการผู้ใช้ (admin) / ออกจากระบบ ----
+  const ROLE_TH = { admin: 'ผู้ดูแลระบบ (admin)', qc: 'QC — บันทึก/แก้ไขเอกสาร', viewer: 'ดูอย่างเดียว' };
+  const userBox = bar.querySelector('#abUser');
+  window.AW_ME.then((me) => {
+    if (!me) return;
+    document.documentElement.setAttribute('data-role', me.role);
+    userBox.hidden = false;
+    userBox.querySelector('.ab-user-name').textContent = me.username;
+    userBox.querySelector('.ab-user-full').textContent = `${me.display_name || me.username} (${me.username})`;
+    userBox.querySelector('.ab-user-role').textContent = ROLE_TH[me.role] || me.role;
+    userBox.querySelector('.ab-admin').hidden = me.role !== 'admin';
+  });
+  const uBtn = userBox.querySelector('.ab-user-btn');
+  uBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = userBox.classList.toggle('open');
+    uBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  document.addEventListener('click', (e) => { if (!userBox.contains(e.target)) { userBox.classList.remove('open'); uBtn.setAttribute('aria-expanded', 'false'); } });
+  userBox.querySelector('.ab-pw').addEventListener('click', (e) => {
+    e.preventDefault();
+    const here = encodeURIComponent((location.pathname.split('/').pop() || 'monitor.html') + location.search);
+    location.href = `login.html?change=1&forced=0&next=${here}`;
+  });
+  userBox.querySelector('.ab-logout').addEventListener('click', async () => {
+    try { await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); } catch (e) { /* ออกต่อได้ */ }
+    location.replace('login.html?logout=1');
   });
 
   const tEl = bar.querySelector('#abTime');
