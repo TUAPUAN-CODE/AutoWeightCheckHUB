@@ -58,7 +58,8 @@ Devices: option (c) with a time-bound security exception (reviewed yearly or whe
 ### Concern(s) addressed
 
 Done in code: removed the .env file with SQL credentials, the default passwords in main.py and README, the SQL login password in init.sql (now a sqlcmd variable with CHECK_POLICY=ON), the seeded history-edit password (migration v4) and the password hard-coded in the web pages; PM2 log files removed from Git. .gitignore blocks .env*, keys/certificates and logs; .env.example holds placeholders only. Secrets are loaded from a file outside the repository (AW_ENV_FILE, NTFS ACL: service account + administrators), sourced from the approved secret store.  
-Open actions: (1) DBA rotates both SQL logins (AUTO_WEIGHT, WGTCHR), treated as compromised; (2) purge the files/strings from the full Git history on all branches (git filter-repo) and force-push; (3) make the repository private / move it to the Thai Union GitHub organization; (4) turn on secret scanning.
+Done 2026-12-04: .env and all four exposed password values purged from the full Git history of every branch (git filter-repo) and force-pushed; verified 0 matches in any Git object; current code unchanged.  
+Open actions: (1) DBA rotates both SQL logins (AUTO_WEIGHT, WGTCHR), treated as compromised; (2) make the repository private / move it to the Thai Union GitHub organization; (3) ask GitHub Support to remove cached copies of the old commits; (4) turn on secret scanning.
 
 ### Options considered
 
@@ -69,7 +70,7 @@ Secret storage: (i) Thai Union-approved vault (e.g. Azure Key Vault) as the sour
 ### Decision
 
 Option (b) with storage option (i).  
-All exposed credentials are rotated, removed from the entire Git history and kept only in the approved secret store and the ACL-protected server file. Repository made private; secret scanning prevents recurrence. ARB will be sent the evidence once rotation and history purge are complete.
+All exposed credentials are rotated, removed from the entire Git history and kept only in the approved secret store and the ACL-protected server file. Repository made private; secret scanning prevents recurrence. History purge completed 2026-12-04; ARB will be sent the evidence once credential rotation is complete.
 
 ## ADR-004 — Direct access to backend API port 8000 (ACR-004)
 

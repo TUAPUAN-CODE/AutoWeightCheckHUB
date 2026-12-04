@@ -7,7 +7,7 @@
 |---|---|---|
 | **ACR-001** Entra ID, role, HTTPS, C4 | `frontend/auth.js` sign-in Entra ID (OIDC + PKCE), `backend/src/auth.js` ตรวจสิทธิ์ตาม role ทุกคำขอ + audit log, `frontend/server.js` HTTPS (TLS 1.2+), HSTS, HTTP→HTTPS | ลงทะเบียนแอปใน Entra ID + กำหนด role (ทีม IAM), ใบรับรอง HTTPS จาก CA องค์กร, ตั้ง `AUTH_MODE=entra` |
 | **ACR-002** SQL encryption, เครื่องชั่ง | ค่าเริ่มต้น `DB_ENCRYPT=true` + `DB_TRUST_CERT=false` (TLS 1.2+), รองรับ CA ภายใน / ชื่อในใบรับรอง; OPC UA เปิด SignAndEncrypt ได้ด้วยค่าตั้ง | DBA ติดตั้งใบรับรองบน SQL Server ทั้ง 2 ตัว; ทีม Network/OT ตั้ง ACL; ยื่นขอ exception สำหรับ TCP 1052 |
-| **ACR-003** รหัสผ่านใน GitHub | เอา `.env`, รหัสใน `main.py`/`README`/`init.sql`/`migrate_v4`/หน้าเว็บ และ log ออกจาก repo; `.gitignore` กันซ้ำ; อ่านค่าลับจากไฟล์นอก repo (`AW_ENV_FILE`) | **เปลี่ยนรหัส SQL login ทั้ง 2 ตัว**, ล้างประวัติ git, ตั้ง repo เป็น private |
+| **ACR-003** รหัสผ่านใน GitHub | เอา `.env`, รหัสใน `main.py`/`README`/`init.sql`/`migrate_v4`/หน้าเว็บ และ log ออกจาก repo; `.gitignore` กันซ้ำ; อ่านค่าลับจากไฟล์นอก repo (`AW_ENV_FILE`) | **เปลี่ยนรหัส SQL login ทั้ง 2 ตัว**, ตั้ง repo เป็น private, ขอ GitHub Support ล้าง commit เดิม (ล้างประวัติ git แล้ว 2026-12-04) |
 | **ACR-004** พอร์ต 8000 | backend ฟังที่ `127.0.0.1` เท่านั้น, ไม่มี CORS, ทุกคำขอต้องมีลายเซ็น HMAC จาก frontend | รัน `deploy/windows-firewall.ps1` |
 
 ---
@@ -134,29 +134,28 @@ Checkweigher Yamato: ถ้าเครื่องเปิดโหมด secu
   1. DBA เปลี่ยนรหัส SQL login ของ AUTO_WEIGHT และ WGTCHR (`ALTER LOGIN [...] WITH PASSWORD = N'...'`) — login WGTCHR อาจใช้ร่วมกับระบบอื่น ต้องแจ้งเจ้าของระบบนั้นก่อน
   2. ใส่รหัสใหม่ใน secret store และไฟล์ลับบน server เท่านั้น แล้ว `pm2 reload`
   3. (ไม่บังคับ) DBA ลบแถว `security.historyEditPassword` ในตาราง `dbo.Settings` (ไม่ได้ใช้แล้ว และระบบไม่ส่งค่ากลุ่ม `security.*` ออกไปที่หน้าเว็บแล้ว)
-- **ล้างออกจากประวัติ git (ทุก branch) — ต้องได้รับอนุมัติก่อน เพราะเป็นการเขียนประวัติใหม่ + force push:**
-  1. ตั้ง repo เป็น private (หรือย้ายเข้า GitHub organization ของบริษัท) ก่อน
-  2. ทำบนเครื่องที่ติดตั้ง [git-filter-repo](https://github.com/newren/git-filter-repo):
-     ```
-     git clone --mirror https://github.com/TUAPUAN-CODE/AutoWeightCheckHUB.git aw-mirror
-     cd aw-mirror
-     git filter-repo --invert-paths --path .env --path logs/
-     git filter-repo --replace-text C:\AutoWeight\secrets\replacements.txt
-     git push --force --mirror
-     ```
-     `replacements.txt` (เก็บนอก repo, ห้าม commit) — บรรทัดละ 1 รหัสเดิม เช่น `<รหัสเดิม>==>***REMOVED***`
-     (refs ของ pull request แก้ไม่ได้ — push แล้วจะมี error ส่วนนั้น เป็นปกติ)
-  3. ขอ GitHub Support ล้าง cached views / PR refs ของ repo
-  4. ทุกเครื่องที่ clone ไว้ (รวม server) ต้อง clone ใหม่ หรือ `git fetch` แล้ว `git reset --hard origin/main` (สำรอง `.env` ก่อน!)
-  5. เปิด secret scanning ของ GitHub (หรือ gitleaks ใน pre-commit) กันซ้ำ
+- **ล้างออกจากประวัติ git — ทำแล้ว 2026-12-04** (ทุก branch: `main`, `claude/sleepy-gauss-wx6bak`, `claude/determined-noether-4aicqh`):
+  - `git filter-repo --invert-paths --path .env --replace-text <ไฟล์รหัสเดิม> --replace-message <ไฟล์เดียวกัน>` บน mirror clone แล้ว force push
+    (ไฟล์รหัสเดิมเก็บนอก repo ไม่ commit · รหัสผ่าน 4 ค่าที่เคยอยู่ใน `.env`, `main.py`, `README.md`, `init.sql`, `migrate_v4`, `history.html`, `config.html` ถูกแทนด้วย `***REMOVED***`)
+  - ตรวจแล้ว: ทุก object ใน repo ใหม่ไม่มีรหัสเดิมเหลือ (0 ครั้ง), ไม่มี `.env` ในทุก commit, จำนวน commit เท่าเดิม (28), เนื้อหาไฟล์ของ `main` เหมือนเดิมทุกไฟล์ (tree hash เดิม) — เปลี่ยนแค่เลข commit
+  - branch `claude/determined-noether-4aicqh` (ยังไม่ merge) ตอนนี้ `init.sql` / `migrate_v4` มีค่า `***REMOVED***` แทนรหัส — ห้ามรันสคริปต์ของ branch นั้นตามที่เป็นอยู่
+  - log ใน `logs/` ของ commit เก่าไม่มีรหัสผ่าน จึงคงไว้ (เลิก track แล้วตั้งแต่ commit ARB)
+- **ที่ยังต้องทำ (ผู้ดูแล repo):**
+  1. ตั้ง repo เป็น private: GitHub → Settings → General → Danger Zone → Change repository visibility → Make private (หรือย้ายเข้า GitHub organization ของบริษัท)
+     — ก่อนทำข้อนี้ commit เก่ายังเปิดดูได้ด้วยเลข commit (GitHub เก็บ cache ไว้)
+  2. ขอ GitHub Support ล้าง cached views / commit เดิมที่ไม่มี branch อ้างถึงแล้ว: https://support.github.com/contact → แจ้ง repo `TUAPUAN-CODE/AutoWeightCheckHUB` ว่าเขียนประวัติใหม่เพื่อลบข้อมูลลับแล้ว
+  3. ทุกเครื่องที่ clone ไว้ (รวม server) **ห้าม `git pull` / ห้าม push จาก clone เก่า** (จะเอาประวัติเก่าที่มีรหัสกลับขึ้นไป) — ใช้ขั้นตอนหัวข้อ 6 หรือ clone ใหม่
+  4. เปิด secret scanning + push protection ของ GitHub (Settings → Code security) หรือ gitleaks ใน pre-commit กันซ้ำ
 
 ---
 
 ## 6. ขั้นตอน deploy บน server (Windows + pm2) — ทำช่วงเปลี่ยนกะ
 
-> commit นี้ **เลิก track `.env` และ `logs/`** — ถ้า `git pull` ตรง ๆ git จะหยุดเพราะไฟล์ในเครื่องต่างจากใน git (ไม่เสียหาย แต่ pull ไม่ผ่าน)
-> วิธีที่ทดสอบแล้ว: ย้าย `.env` และ `logs` ออกไปก่อน → pull → ย้ายกลับ (ต้องหยุด pm2 ชั่วคราว ~1–2 นาที เพราะ Windows ล็อกไฟล์ log ที่เปิดอยู่)
-> ไม่ต้อง `npm install` (ไม่มี library ใหม่) ไม่ต้องแก้ฐานข้อมูล
+> **ประวัติ git ถูกเขียนใหม่แล้ว (2026-12-04) — ห้ามใช้ `git pull`** เพราะประวัติใน server กับ GitHub แยกกันแล้ว
+> (git จะหยุดด้วย `Need to specify how to reconcile divergent branches` หรือถ้าตั้ง `pull.rebase=false` ไว้จะ merge ประวัติเก่าที่มีรหัสกลับเข้ามา)
+> ใช้ `git fetch` + `git reset --hard origin/main` แทน และต้องย้าย `.env` / `logs` ออกก่อน เพราะ commit เก่าใน server ยัง track ไฟล์ทั้งสองอยู่ ถ้าไม่ย้าย reset จะลบทิ้ง
+> ต้องหยุด pm2 ชั่วคราว ~1–2 นาที (Windows ล็อกไฟล์ log ที่เปิดอยู่) · ไม่ต้อง `npm install` (ไม่มี library ใหม่) · ไม่ต้องแก้ฐานข้อมูล
+> ถ้าตั้ง repo เป็น private แล้ว `git fetch` จะถามบัญชี GitHub (Git Credential Manager เปิดหน้าต่าง sign-in) — ใช้บัญชีที่มีสิทธิ์อ่าน repo หรือ fine-grained token แบบอ่านอย่างเดียว
 
 ```
 cd <โฟลเดอร์โปรเจกต์>
@@ -164,12 +163,18 @@ mkdir C:\AutoWeight\secrets
 pm2 stop auto-weight-backend auto-weight-frontend
 move .env C:\AutoWeight\secrets\autoweight.env
 move logs C:\AutoWeight\logs-old
-git pull
+git status
+```
+(`git status` ต้องแสดงแค่ `deleted: .env` และ `deleted: logs/...` — ถ้ามีไฟล์อื่น `modified` แปลว่ามีคนแก้โค้ดบน server: สำรองไฟล์นั้นก่อน เพราะขั้นต่อไปจะทับ)
+```
+git remote set-url origin https://github.com/TUAPUAN-CODE/AutoWeightCheckHUB.git
+git fetch origin
+git reset --hard origin/main
 copy C:\AutoWeight\secrets\autoweight.env .env
 move C:\AutoWeight\logs-old logs
 git status
 ```
-(`git status` ต้องไม่แสดง `.env` หรือ `logs` — ทั้งสองถูก ignore แล้ว)
+(`git status` ต้องขึ้น `nothing to commit, working tree clean` — `.env` และ `logs` ถูก ignore แล้ว · ทดสอบขั้นตอนนี้กับ clone จำลองที่อยู่บนประวัติเก่าแล้ว `.env` และ log ในเครื่องอยู่ครบ)
 
 แก้ `.env` (ระยะที่ 1 — ยังไม่ต้องมี Entra ID/ใบรับรอง):
 ```
@@ -186,7 +191,7 @@ pm2 save
 
 - **ระยะที่ 2** (DBA ติดตั้งใบรับรอง SQL แล้ว): `DB_ENCRYPT=true`, `DB_TRUST_CERT=false`, `DB_CA_CERT=...` (+ `_WC`) → `pm2 reload ecosystem.config.js`
 - **ระยะที่ 3** (ได้ app registration + ใบรับรอง HTTPS แล้ว): ตั้งค่าหัวข้อ 1.2 และ 1.3 → `pm2 reload ecosystem.config.js` → ทดสอบ sign-in กับผู้ใช้แต่ละ role
-- ย้อนกลับ: `git checkout <commit ก่อนหน้า>` + คืน `.env` เดิม + `pm2 reload`
+- ย้อนกลับ: `git checkout 93b3890` (commit ก่อนการแก้ ARB ในประวัติใหม่ — เดิมคือ `7a64a76`) + คืน `.env` เดิม + `pm2 reload`
 
 ## 7. ตรวจหลัง deploy
 
