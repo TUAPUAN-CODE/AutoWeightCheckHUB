@@ -88,12 +88,14 @@
 
 </main>
 
-<!-- ---------------- modal: แก้ไขเวลา (ต้องใส่รหัสผ่าน) ---------------- -->
+<!-- ---------------- modal: แก้ไขเวลา (ตรวจสิทธิ์ที่ server: Supervisor เมื่อ sign-in ด้วย Entra ID / รหัสผ่านเมื่อยังไม่เปิด) ---------------- -->
 <div class="modal-backdrop" id="editTimeModal">
   <div class="modal">
     <h3>แก้ไขเวลาเอกสาร #<span id="editDocId"></span></h3>
-    <label>รหัสผ่าน</label>
-    <input type="password" id="ePassword" placeholder="ใส่รหัสผ่านเพื่อแก้ไข">
+    <div id="ePasswordRow">
+      <label>รหัสผ่าน</label>
+      <input type="password" id="ePassword" placeholder="ใส่รหัสผ่านเพื่อแก้ไข" autocomplete="off">
+    </div>
     <label>เวลาเริ่ม</label>
     <input type="datetime-local" id="eStart" step="1">
     <label>เวลาหยุด</label>
@@ -139,8 +141,13 @@ const COLUMNS = [
 
 let state = { sortBy:'start_time', sortDir:'desc', page:1, pageSize:50, total:0 };
 let rowsCache = [];
-// รหัสแก้ไขเวลา = "Itc#" ตามด้วยปี ค.ศ. ปัจจุบัน เช่น Itc#2026 (เปลี่ยนเองทุกปี)
-const historyEditPassword = () => `Itc#${new Date().getFullYear()}`;
+// สิทธิ์แก้เอกสารที่ปิดแล้วตรวจที่ server (ARB ACR-001/003): sign-in ด้วย Entra ID → ต้องเป็น Supervisor ไม่ต้องใส่รหัส
+// ยังไม่เปิด Entra ID → รหัสผ่านที่ผู้ดูแลตั้งไว้บน server (HISTORY_EDIT_PASSWORD) ส่งไปตรวจที่ backend ไม่เก็บไว้ในหน้าเว็บ
+let editNeedsPassword = true;
+if (window.AW_AUTH) window.AW_AUTH.then((a) => {
+  editNeedsPassword = !(a && a.mode === 'entra');
+  $('ePasswordRow').style.display = editNeedsPassword ? '' : 'none';
+});
 let REPORT_FORM_CODE = 'F3QCPFB8-1-01/9/2025';
 
 async function loadPassword(){
@@ -310,8 +317,8 @@ function openEditTimeModal(docId){
 $('btnEditTimeCancel').addEventListener('click', () => $('editTimeModal').classList.remove('open'));
 $('btnEditTimeSave').addEventListener('click', async () => {
   const password = $('ePassword').value;
-  if(password !== historyEditPassword()){
-    $('editTimeErr').textContent = 'รหัสผ่านไม่ถูกต้อง';
+  if(editNeedsPassword && !password){
+    $('editTimeErr').textContent = 'กรุณาใส่รหัสผ่าน';
     return;
   }
   const startVal = $('eStart').value;
@@ -320,7 +327,10 @@ $('btnEditTimeSave').addEventListener('click', async () => {
   const remark = $('eRemark').value.trim();
   if(!startVal){ $('editTimeErr').textContent = 'กรุณาใส่เวลาเริ่ม'; return; }
   try{
-    await api(`/api/sessions/${editingDocId}`, { method:'PUT', body: JSON.stringify({
+    await api(`/api/sessions/${editingDocId}`, { method:'PUT', headers: {
+      accept:'application/json', 'content-type':'application/json',
+      ...(editNeedsPassword ? { 'x-edit-password': password } : {}),
+    }, body: JSON.stringify({
       startTime: startVal, endTime: endVal || null, inspectorName, remark,
     })});
     $('editTimeModal').classList.remove('open');

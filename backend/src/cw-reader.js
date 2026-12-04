@@ -153,10 +153,20 @@ class CheckweigherReader {
     this.status = 'connecting';
     logger.info(`[${this.name}] OPC UA connecting to ${this.endpoint} ...`);
 
+    // ค่าเริ่มต้น None (เครื่องตั้ง SECURE OFF) — เปิด Sign/SignAndEncrypt ได้ด้วย CW_SECURITY_MODE/CW_SECURITY_POLICY (ARB ACR-002)
+    const securityMode = MessageSecurityMode[config.cw.securityMode];
+    const securityPolicy = SecurityPolicy[config.cw.securityPolicy];
+    if (securityMode === undefined || securityPolicy === undefined) {
+      this.status = 'error';
+      this.lastError = `CW_SECURITY_MODE/CW_SECURITY_POLICY ไม่ถูกต้อง (${config.cw.securityMode} / ${config.cw.securityPolicy})`;
+      logger.error(`[${this.name}] ${this.lastError}`);
+      return;
+    }
+
     const client = OPCUAClient.create({
       applicationName: 'AutoWeightCheckHUB',
-      securityMode: MessageSecurityMode.None,
-      securityPolicy: SecurityPolicy.None,
+      securityMode,
+      securityPolicy,
       endpointMustExist: false,
       keepSessionAlive: true,
       requestedSessionTimeout: 600000,

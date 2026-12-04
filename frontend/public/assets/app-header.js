@@ -10,12 +10,30 @@
  */
 // เปิดใต้ path ย่อยได้ (เช่น DocHUB Workspace ส่งต่อมาที่ https://dochub…/x/autoweight/): ทุกหน้าเรียก /api/… แบบเต็ม path
 // → เติม path ย่อยให้อัตโนมัติ เปิดตรงที่ http://<เครื่อง>:3000/ ตามปกติ path ย่อยว่าง ไม่เปลี่ยนอะไร
+// ยืนยันตัวตน (AUTH_MODE=entra): window.AW_AUTH = Promise ของ { mode, user, roles } จาก /auth/me
+// API ตอบ 401 เพราะ session หมดอายุ → โหลดหน้าใหม่ ให้ server พาไป sign-in กับ Entra ID แล้วกลับมาหน้าเดิม
 (function () {
   const base = location.pathname.replace(/\/[^/]*$/, '');
   window.AW_BASE = base;
-  if (!base || typeof window.fetch !== 'function') return;
+  if (typeof window.fetch !== 'function') return;
   const orig = window.fetch.bind(window);
-  window.fetch = (input, init) => orig(typeof input === 'string' && input.startsWith('/api/') ? base + input : input, init);
+  const me = () => orig(base + '/auth/me', { cache: 'no-store', headers: { accept: 'application/json' } });
+  window.AW_AUTH = me()
+    .then((r) => (r.ok ? r.json() : { mode: 'entra', user: null, roles: [] }))
+    .catch(() => ({ mode: 'unknown', user: null, roles: [] }));
+  let reloading = false;
+  window.fetch = (input, init) => {
+    const isApi = typeof input === 'string' && input.startsWith('/api/');
+    const req = orig(isApi ? base + input : input, init);
+    if (!isApi) return req;
+    return req.then((res) => {
+      if (res.status === 401 && !reloading) {
+        // reload เฉพาะเมื่อ session หมดจริง (กันวนรีเฟรชถ้า backend ปฏิเสธด้วยเหตุอื่น)
+        me().then((r) => { if (r.status === 401 && !reloading) { reloading = true; location.reload(); } }).catch(() => {});
+      }
+      return res;
+    });
+  };
 })();
 
 (function () {
@@ -83,6 +101,7 @@
       <div class="ab-right">
         <div class="ab-clock" aria-live="off"><b id="abTime">--:--:--</b><small id="abDate"></small></div>
         <div class="ab-tools">
+          <a class="btn small ab-user" id="abUser" href="auth/logout" hidden title="ออกจากระบบ">${icon('power')}<span id="abUserName"></span></a>
           <label class="ab-lang-wrap" title="ภาษา">${icon('lang')}
             <select class="ab-lang" id="abLang" aria-label="ภาษา">${LANGS.map((l) => `<option value="${l.key}"${l.key === lang ? ' selected' : ''}>${l.label}</option>`).join('')}</select>
           </label>
@@ -124,6 +143,17 @@
     themeBtn.innerHTML = icon(next === 'dark' ? 'sun' : 'moon');
     window.dispatchEvent(new Event('themechange')); // ให้กราฟ canvas วาดใหม่ด้วยสีของธีม
   });
+
+  // ชื่อผู้ใช้ + ปุ่มออกจากระบบ (เฉพาะเมื่อ sign-in ด้วย Entra ID)
+  if (window.AW_AUTH) {
+    window.AW_AUTH.then((a) => {
+      if (!a || a.mode !== 'entra' || !a.user) return;
+      const el = bar.querySelector('#abUser');
+      bar.querySelector('#abUserName').textContent = a.user.name || a.user.upn || '';
+      el.title = `${a.user.upn || ''} — ออกจากระบบ`;
+      el.hidden = false;
+    });
+  }
 
   const tEl = bar.querySelector('#abTime');
   const dEl = bar.querySelector('#abDate');

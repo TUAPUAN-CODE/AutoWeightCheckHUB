@@ -247,18 +247,15 @@
 </div>
 
 <div class="panel">
-  <h2>รหัสผ่านแก้ไขเวลาในหน้าประวัติ</h2>
-  <div class="desc">ใช้ป้องกันการแก้ไขเวลาเริ่ม/หยุดของเอกสารเก่าในหน้า "ประวัติ" โดยไม่ตั้งใจ — รหัสเปลี่ยนเองทุกปี ไม่ต้องตั้งค่า</div>
+  <h2>สิทธิ์แก้ไขเอกสารที่ปิดแล้ว (หน้าประวัติ)</h2>
+  <div class="desc">ตรวจที่ server ทุกครั้ง ไม่เก็บรหัสไว้ในหน้าเว็บ</div>
   <div class="field-row">
-    <label>รูปแบบรหัส</label>
-    <div><b>Itc#</b> ตามด้วยปี ค.ศ. ปัจจุบัน<div class="hint">ตัวอย่างปีนี้: กดปุ่มรูปตาเพื่อดู</div></div>
+    <label>เข้าสู่ระบบด้วย Entra ID</label>
+    <div>ต้องมีสิทธิ์ Supervisor ขึ้นไป ไม่ต้องใส่รหัส</div>
   </div>
   <div class="field-row">
-    <label>รหัสปีนี้</label>
-    <div style="display:flex; gap:6px; align-items:center;">
-      <input type="password" id="historyPassword" readonly>
-      <button class="btn small icon-only" id="btnTogglePassword" type="button" title="แสดง/ซ่อนรหัสผ่าน" aria-label="แสดง/ซ่อนรหัสผ่าน"><svg class="i"><use href="assets/icons.svg#eye"></use></svg></button>
-    </div>
+    <label>ยังไม่เปิด Entra ID</label>
+    <div>ใส่รหัสที่ผู้ดูแลระบบตั้งไว้บน server (HISTORY_EDIT_PASSWORD)<div class="hint">ขอรหัสจากผู้ดูแลระบบ</div></div>
   </div>
 </div>
 
@@ -509,12 +506,6 @@ $('specOverrides').addEventListener('click', async (e) => {
 });
 void loadSpecStatus(); void loadSpecOverrides();
 
-$('historyPassword').value = `Itc#${new Date().getFullYear()}`;
-
-$('btnTogglePassword').addEventListener('click', () => {
-  const input = $('historyPassword');
-  input.type = input.type === 'password' ? 'text' : 'password';
-});
 
 let testAudioCtx = null;
 $('btnTestSound').addEventListener('click', () => {

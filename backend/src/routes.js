@@ -1,7 +1,9 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const config = require('./config');
+const auth = require('./auth');
 const db = require('./db');
 const dbWc = require('./db-wc');
 const specSource = require('./spec-source');
@@ -41,6 +43,38 @@ function requireIntParam(paramName) {
     }
     next();
   };
+}
+
+/** เทียบรหัสแบบเวลาคงที่ (กันเดารหัสจากเวลาตอบ) */
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+/**
+ * แก้เอกสารที่ "ปิดแล้ว" (หน้า ประวัติ) — ตรวจที่ server ไม่ใช่ในหน้าเว็บ (ARB ACR-001/ACR-003)
+ *   AUTH_MODE=entra : ต้องมีสิทธิ์ supervisor ขึ้นไป
+ *   AUTH_MODE=off   : ต้องส่ง header x-edit-password ตรงกับ HISTORY_EDIT_PASSWORD ที่ตั้งไว้บน server
+ * @returns {null | { status: number, error: string }}
+ */
+function closedSessionEditDenied(req) {
+  if (config.auth.mode === 'entra') {
+    return auth.hasLevel(req, 'supervisor') ? null : { status: 403, error: 'แก้ไขเอกสารที่ปิดแล้วต้องมีสิทธิ์ Supervisor' };
+  }
+  const expected = config.auth.historyEditPassword;
+  if (!expected) {
+    return { status: 403, error: 'ยังไม่ได้ตั้งรหัสแก้ไขเอกสาร (HISTORY_EDIT_PASSWORD) บน server — แจ้งผู้ดูแลระบบ' };
+  }
+  if (!safeEqual(req.get('x-edit-password') || '', expected)) return { status: 403, error: 'รหัสผ่านไม่ถูกต้อง' };
+  return null;
+}
+
+/** ค่าตั้งกลุ่ม security.* (เช่นรหัสผ่านเดิม) ไม่ส่งออกไปที่หน้าเว็บ */
+function publicSettings(settings) {
+  const out = {};
+  for (const [k, v] of Object.entries(settings || {})) if (!k.startsWith('security.')) out[k] = v;
+  return out;
 }
 
 const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -370,6 +404,10 @@ router.put('/sessions/:id', requireIntParam('id'), async (req, res) => {
   try {
     const current = await db.getSession(req.params.id);
     if (!current) return res.status(404).json({ error: 'ไม่พบเอกสารนี้' });
+    if (current.end_time) {
+      const denied = closedSessionEditDenied(req);
+      if (denied) return res.status(denied.status).json({ error: denied.error });
+    }
     const session = await db.updateSessionTimes(req.params.id, {
       startTime: startTime ? new Date(startTime) : undefined,
       endTime: endTime === null ? null : endTime ? new Date(endTime) : undefined,
@@ -410,17 +448,17 @@ router.get('/sessions/:id/weights', requireIntParam('id'), async (req, res) => {
 router.get('/settings', async (_req, res) => {
   try {
     const settings = await db.getSettings();
-    res.json({ settings });
+    res.json({ settings: publicSettings(settings) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 router.put('/settings', async (req, res) => {
-  const map = req.body || {};
+  const map = Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => !k.startsWith('security.')));
   try {
     const settings = await db.setSettings(map);
-    res.json({ settings });
+    res.json({ settings: publicSettings(settings) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

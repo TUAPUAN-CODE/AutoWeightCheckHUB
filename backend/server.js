@@ -13,18 +13,34 @@
  */
 
 const express = require('express');
-const cors = require('cors');
 
 const config = require('./src/config');
 const logger = require('./src/logger');
+const auth = require('./src/auth');
+const { warnIfInsecure } = require('./src/sql-tls');
 const routes = require('./src/routes');
 const manager = require('./src/scale-manager');
 const db = require('./src/db');
 
-const app = express();
+auth.checkConfig(); // AUTH_MODE=entra ต้องมี INTERNAL_AUTH_SECRET — ไม่งั้นหยุดตั้งแต่ตอน start
+warnIfInsecure(config.db.tls, 'DB');
+if (config.dbWc.enabled) warnIfInsecure(config.dbWc.tls, 'DB(WC)');
 
-app.use(cors());
+const app = express();
+app.disable('x-powered-by');
+
+// ไม่เปิด CORS: browser เรียก API ผ่าน frontend (origin เดียวกัน) เท่านั้น — ACR-004
 app.use(express.json());
+
+// ทุกคำขอ (ยกเว้น /api/health) ต้องมาจาก frontend ที่เซ็นด้วย INTERNAL_AUTH_SECRET แล้วตรวจสิทธิ์ตาม role — ACR-001/004
+app.use(auth.authenticate, auth.authorize);
+
+// audit trail: ทุกคำขอที่แก้ข้อมูล บันทึกว่าใคร ทำอะไร ผลเป็นอย่างไร
+app.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
+  res.on('finish', () => logger.info(`audit: ${auth.actor(req) || 'anonymous'} ${req.method} ${req.originalUrl} -> ${res.statusCode}`));
+  next();
+});
 
 app.use('/api', routes);
 // alias ให้เข้ากันได้กับ endpoint เดิมของฝั่ง Python (/status, /recent, /start, /stop)
@@ -70,8 +86,12 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message });
 });
 
-const server = app.listen(config.port, '0.0.0.0', async () => {
-  logger.info(`HTTP listening on http://0.0.0.0:${config.port}`);
+// ผูกไว้ที่ 127.0.0.1 เป็นค่าเริ่มต้น: เครื่องอื่นในเครือข่ายเรียกพอร์ตนี้ตรง ๆ ไม่ได้ ต้องผ่าน frontend — ACR-004
+const server = app.listen(config.port, config.host, async () => {
+  logger.info(`HTTP listening on http://${config.host}:${config.port} (AUTH_MODE=${config.auth.mode}, signed requests=${config.auth.internalSecret ? 'required' : 'off'})`);
+  if (!['127.0.0.1', 'localhost', '::1'].includes(config.host)) {
+    logger.warn(`BACKEND_HOST=${config.host} — backend รับการเชื่อมต่อจากเครื่องอื่นได้ ต้องจำกัดด้วย firewall ให้เหลือเฉพาะ frontend/reverse proxy (ARB ACR-004)`);
+  }
   logger.info(`DB      ${config.db.server}:${config.db.port}/${config.db.database} (enabled=${config.dbEnabled})`);
   logger.info(`DB(WC)  ${config.dbWc.enabled ? `${config.dbWc.server}:${config.dbWc.port}/${config.dbWc.database}` : 'disabled'}`);
   await manager.init(); // โหลดเครื่องชั่งทั้งหมดจาก dbo.Scales แล้วเปิดการเชื่อมต่อ

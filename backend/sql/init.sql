@@ -9,11 +9,11 @@
      - time_stamp เป็นเวลาท้องถิ่นแบบไม่มี timezone (DB_USE_UTC=false ค่า default)
 
    วิธีรัน (เลือกอย่างใดอย่างหนึ่ง):
-     1) เปิดใน SSMS / Azure Data Studio แล้ว Execute (F5)
-     2) sqlcmd -S <DB_SERVER> -U <admin_user> -P <admin_password> -i init.sql
+     1) เปิดใน SSMS แล้วเปิด Query → SQLCMD Mode แล้วใส่ :setvar AW_LOGIN / :setvar AW_PASSWORD ด้านบน แล้ว Execute (F5)
+     2) sqlcmd -S <DB_SERVER> -U <admin_user> -P <admin_password> -v AW_LOGIN="<login>" AW_PASSWORD="<strong-password>" -i init.sql
 
    ต้องรันด้วย login ที่มีสิทธิ์ CREATE DATABASE / CREATE LOGIN (เช่น sa หรือ admin ที่ DBA ให้มา)
-   ตัวแปรด้านล่างให้แก้ให้ตรงกับค่าที่ตั้งไว้ใน .env (DB_NAME / DB_USER / DB_PASSWORD)
+   AW_LOGIN / AW_PASSWORD ต้องตรงกับ DB_USER / DB_PASSWORD ที่ตั้งบน server — ห้ามเขียนรหัสผ่านลงไฟล์นี้แล้ว commit
    ============================================================================ */
 
 SET NOCOUNT ON;
@@ -58,24 +58,27 @@ BEGIN
 END
 GO
 
-/* ---------- 3) Login + User สำหรับ backend (ตรงกับ DB_USER/DB_PASSWORD ใน .env) ---------- */
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'dbthanapat')
+/* ---------- 3) Login + User สำหรับ backend (ตรงกับ DB_USER/DB_PASSWORD ใน .env) ----------
+   ไม่มีรหัสผ่านในไฟล์นี้ (ARB ACR-003) — ส่งเป็นตัวแปร sqlcmd ตอนรัน และเก็บรหัสจริงใน secret store:
+     sqlcmd -S <DB_SERVER> -U <admin_user> -P <admin_password> -v AW_LOGIN="<login>" AW_PASSWORD="<strong-password>" -i init.sql
+   CHECK_POLICY = ON: ใช้นโยบายรหัสผ่านของ Windows/AD (ความยาว/ความซับซ้อน) */
+IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = N'$(AW_LOGIN)')
 BEGIN
-    PRINT 'Creating login dbthanapat ...';
-    CREATE LOGIN [dbthanapat] WITH PASSWORD = N'***REMOVED***', CHECK_POLICY = OFF;
+    PRINT 'Creating login $(AW_LOGIN) ...';
+    CREATE LOGIN [$(AW_LOGIN)] WITH PASSWORD = N'$(AW_PASSWORD)', CHECK_POLICY = ON;
 END
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'dbthanapat')
+IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = N'$(AW_LOGIN)')
 BEGIN
-    PRINT 'Creating user dbthanapat in AUTO_WEIGHT ...';
-    CREATE USER [dbthanapat] FOR LOGIN [dbthanapat];
+    PRINT 'Creating user $(AW_LOGIN) in AUTO_WEIGHT ...';
+    CREATE USER [$(AW_LOGIN)] FOR LOGIN [$(AW_LOGIN)];
 END
 GO
 
 /* สิทธิ์อ่าน/เขียนพอสำหรับ endpoint ที่ backend ใช้ (SELECT + INSERT) — ไม่ให้สิทธิ์ DELETE/DDL */
-ALTER ROLE db_datareader ADD MEMBER [dbthanapat];
-ALTER ROLE db_datawriter ADD MEMBER [dbthanapat];
+ALTER ROLE db_datareader ADD MEMBER [$(AW_LOGIN)];
+ALTER ROLE db_datawriter ADD MEMBER [$(AW_LOGIN)];
 GO
 
-PRINT 'Done. ตาราง dbo.Auto และ user dbthanapat พร้อมใช้งานแล้ว.';
+PRINT 'Done. ตาราง dbo.Auto และ user $(AW_LOGIN) พร้อมใช้งานแล้ว.';

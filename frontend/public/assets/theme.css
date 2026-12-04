@@ -171,6 +171,9 @@ a{color:var(--blue-600);}
 #appbar .ab-clock small{font-size:11px; color:var(--ink-3);}
 #appbar .ab-menu-btn{display:none;}
 #appbar .ab-tools{display:flex; align-items:center; gap:8px;}
+#appbar .ab-user{display:inline-flex; align-items:center; gap:6px; max-width:200px; text-decoration:none;}
+#appbar .ab-user span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+#appbar .ab-user[hidden]{display:none;}
 #appbar .ab-lang{height:36px; padding:0 30px 0 34px; font-size:13px; font-weight:600; border-radius:10px; min-width:0;
   background-position:right 8px center, left 10px center;}
 #appbar .ab-lang-wrap{position:relative; display:inline-flex;}
@@ -188,6 +191,7 @@ a{color:var(--blue-600);}
   #appbar .ab-nav{display:none;}
   #appbar .ab-clock small{display:none;}
   #appbar .ab-clock{display:none;}
+  #appbar .ab-user span{display:none;}
   #appbar .ab-menu-btn{display:inline-flex;}
   #appbar .ab-drawer{
     position:absolute; top:var(--appbar-h); left:0; right:0; background:#fff; border-bottom:1px solid var(--hairline);

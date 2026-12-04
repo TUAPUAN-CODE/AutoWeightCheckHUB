@@ -3,8 +3,11 @@
 const path = require('path');
 
 // โหลด .env จาก root ของโปรเจกต์ก่อน แล้วค่อยทับด้วย backend/.env ถ้ามี
+// แล้วทับอีกชั้นด้วยไฟล์ลับนอก repo (AW_ENV_FILE เช่น C:\AutoWeight\secrets\autoweight.env — จำกัดสิทธิ์อ่านด้วย NTFS ACL)
+// .env ทุกไฟล์อยู่ใน .gitignore — ห้าม commit รหัสผ่านลง git (ดู .env.example และ docs/SECURITY.md)
 require('dotenv').config({ path: path.join(__dirname, '..', '..', '.env') });
 require('dotenv').config({ path: path.join(__dirname, '..', '.env'), override: true });
+if (process.env.AW_ENV_FILE) require('dotenv').config({ path: process.env.AW_ENV_FILE, override: true });
 
 function num(name, fallback) {
   const raw = process.env[name];
@@ -19,8 +22,61 @@ function bool(name, fallback) {
   return ['1', 'true', 'yes', 'on'].includes(raw.trim().toLowerCase());
 }
 
+function str(name, fallback) {
+  const raw = process.env[name];
+  return raw === undefined || raw.trim() === '' ? fallback : raw.trim();
+}
+
+/** DB_ENCRYPT: true (ค่าเริ่มต้น) | false | strict (TDS 8.0 — SQL Server 2022 ขึ้นไป) */
+function encryptMode(name) {
+  const raw = str(name, 'true').toLowerCase();
+  if (raw === 'strict') return 'strict';
+  return ['1', 'true', 'yes', 'on'].includes(raw);
+}
+
+/** ค่า TLS ของการเชื่อมต่อ SQL Server — ค่าเริ่มต้น: เข้ารหัส + ตรวจใบรับรองของ server */
+function sqlTls(suffix) {
+  return {
+    encrypt: encryptMode(`DB_ENCRYPT${suffix}`),
+    trustServerCertificate: bool(`DB_TRUST_CERT${suffix}`, false),
+    // ชื่อที่ตรงกับ CN/SAN ในใบรับรองของ SQL Server (ใช้เมื่อ DB_SERVER เป็น IP)
+    serverName: str(`DB_TLS_SERVER_NAME${suffix}`, ''),
+    // ไฟล์ PEM ของ CA ภายในองค์กรที่ออกใบรับรองให้ SQL Server (ถ้าเครื่องยังไม่ trust CA นี้)
+    caFile: str(`DB_CA_CERT${suffix}`, ''),
+  };
+}
+
+const AUTH_MODES = ['off', 'entra'];
+const authMode = str('AUTH_MODE', 'off').toLowerCase();
+if (!AUTH_MODES.includes(authMode)) {
+  throw new Error(`AUTH_MODE="${authMode}" ไม่ถูกต้อง — ใช้ได้: ${AUTH_MODES.join(' | ')}`);
+}
+
 module.exports = {
   port: num('PORT', 8000),
+  // ผูก backend ไว้ที่ loopback — เข้าได้เฉพาะ frontend/reverse proxy บนเครื่องเดียวกัน (ACR-004)
+  // เปลี่ยนเป็น 0.0.0.0 เฉพาะกรณี frontend อยู่คนละเครื่อง และต้องมี firewall + INTERNAL_AUTH_SECRET
+  host: str('BACKEND_HOST', '127.0.0.1'),
+
+  auth: {
+    // off   = ไม่ยืนยันตัวตน (ใช้ได้เฉพาะช่วงทดสอบ — ห้ามใช้ใน production)
+    // entra = frontend ยืนยันตัวกับ Microsoft Entra ID แล้ว backend บังคับสิทธิ์ตาม role (ACR-001)
+    mode: authMode,
+    // secret ร่วมระหว่าง frontend กับ backend (≥ 32 ตัวอักษร) — ตั้งแล้ว backend รับเฉพาะคำขอที่ frontend เซ็นเท่านั้น
+    internalSecret: str('INTERNAL_AUTH_SECRET', ''),
+    // แก้ไขเอกสารที่ปิดแล้ว (หน้า ประวัติ) ตอน AUTH_MODE=off — ตรวจที่ server ไม่ฝังในหน้าเว็บอีกต่อไป
+    historyEditPassword: str('HISTORY_EDIT_PASSWORD', ''),
+    // ชื่อ App role ใน Entra ID → ระดับสิทธิ์ในระบบ (แก้ได้ด้วย AUTH_ROLE_MAP='{"AutoWeight.Admin":"admin",...}')
+    roleMap: (() => {
+      const fallback = {
+        'AutoWeight.Viewer': 'viewer',
+        'AutoWeight.Operator': 'operator',
+        'AutoWeight.Supervisor': 'supervisor',
+        'AutoWeight.Admin': 'admin',
+      };
+      try { return Object.assign({}, fallback, JSON.parse(process.env.AUTH_ROLE_MAP || '{}')); } catch { return fallback; }
+    })(),
+  },
 
   device: {
     ip: process.env.DEVICE_IP || '192.168.1.111',
@@ -41,8 +97,8 @@ module.exports = {
     user: process.env.DB_USER || 'PFCMv2',
     password: process.env.DB_PASSWORD || '',
     table: process.env.DB_TABLE || '[dbo].[Auto]',
-    encrypt: bool('DB_ENCRYPT', false),
-    trustServerCertificate: bool('DB_TRUST_CERT', true),
+    // ACR-002: เข้ารหัสการเชื่อมต่อ + ตรวจใบรับรองเป็นค่าเริ่มต้น
+    tls: sqlTls(''),
     // คอลัมน์ time_stamp เดิมเก็บเป็น "เวลาหน้าปัด" ท้องถิ่นแบบไม่มี timezone
     // (ของเดิมฝั่ง Python ใช้ datetime.now()) — false = อ่าน/เขียนเป็นเวลาท้องถิ่นให้ตรงกับของเดิม
     // ตั้ง DB_USE_UTC=true เฉพาะกรณีที่ระบบคุณตกลงกันว่าเก็บเป็น UTC จริง ๆ
@@ -57,8 +113,7 @@ module.exports = {
     database: process.env.DB_DATABASE_WC || '',
     user: process.env.DB_USER_WC || '',
     password: process.env.DB_PASSWORD_WC || '',
-    encrypt: bool('DB_ENCRYPT_WC', false),
-    trustServerCertificate: bool('DB_TRUST_CERT_WC', true),
+    tls: sqlTls('_WC'),
     enabled: Boolean(process.env.DB_SERVER_WC && process.env.DB_DATABASE_WC),
   },
 
@@ -73,8 +128,11 @@ module.exports = {
   dbEnabled: bool('DB_ENABLED', true),
 
   // ---------- Checkweigher (Yamato CE3000 / I-series) ผ่าน OPC UA ----------
-  // อ่านอย่างเดียว: Security None + Anonymous (ตั้ง OPTIONS ข้อ 81 = ON (SECURE OFF) บนเครื่อง)
+  // อ่านอย่างเดียว: ค่าเริ่มต้น Security None + Anonymous (ตั้ง OPTIONS ข้อ 81 = ON (SECURE OFF) บนเครื่อง)
+  // ถ้าเครื่องเปิดโหมด secure ได้ ตั้ง CW_SECURITY_MODE=SignAndEncrypt + CW_SECURITY_POLICY=Basic256Sha256 (ACR-002)
   cw: {
+    securityMode: str('CW_SECURITY_MODE', 'None'),
+    securityPolicy: str('CW_SECURITY_POLICY', 'None'),
     publishingIntervalMs: num('CW_PUBLISH_MS', 100), // รอบที่ server ส่งค่าที่เปลี่ยนมาให้
     samplingIntervalMs: num('CW_SAMPLING_MS', 50), // รอบที่ server อ่านค่าภายในเครื่อง
     pollIntervalMs: num('CW_POLL_SEC', 5) * 1000, // อ่านชื่อโปรแกรม/limit/สถิติ

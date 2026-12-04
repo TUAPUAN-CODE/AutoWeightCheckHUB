@@ -13,8 +13,8 @@ Auto Weight Backend
     DEVICE_PORT      - Port TCP (ตัวอย่าง 1052)
     DB_SERVER        - SQL Server host (ตัวอย่าง localhost หรือ 192.168.x.x)
     DB_NAME          - ชื่อฐานข้อมูล (AUTO_WEIGHT)
-    DB_USER          - PFCMv2
-    DB_PASSWORD      - ***REMOVED***
+    DB_USER          - SQL login (ไม่มีค่า default — ต้องตั้งใน .env)
+    DB_PASSWORD      - รหัสผ่าน (ไม่มีค่า default — ต้องตั้งใน .env ห้าม commit ลง git)
 """
 
 import os
@@ -44,8 +44,9 @@ DEVICE_PORT = int(os.getenv("DEVICE_PORT", "1052"))
 
 DB_SERVER = os.getenv("DB_SERVER", "localhost")
 DB_NAME = os.getenv("DB_NAME", "AUTO_WEIGHT")
-DB_USER = os.getenv("DB_USER", "PFCMv2")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "***REMOVED***")
+# ไม่มีค่า default ของบัญชี/รหัสผ่าน — ต้องตั้งใน .env (ARB ACR-003)
+DB_USER = os.environ["DB_USER"]
+DB_PASSWORD = os.environ["DB_PASSWORD"]
 
 RECONNECT_DELAY_SEC = 5          # รอกี่วินาทีก่อนลองต่อ TCP ใหม่หลังหลุด
 SOCKET_TIMEOUT_SEC = 30          # ถ้าไม่มีข้อมูลเข้ามาเกินนี้ ถือว่า connection ตาย

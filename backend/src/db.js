@@ -3,6 +3,7 @@
 const sql = require('mssql');
 const config = require('./config');
 const logger = require('./logger');
+const { sqlTlsOptions } = require('./sql-tls');
 
 const TABLE = config.db.table;
 
@@ -58,8 +59,7 @@ function poolConfig() {
     requestTimeout: 15000,
     pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
     options: {
-      encrypt: config.db.encrypt,
-      trustServerCertificate: config.db.trustServerCertificate,
+      ...sqlTlsOptions(config.db.tls, 'DB'), // ACR-002: เข้ารหัส + ตรวจใบรับรอง
       enableArithAbort: true,
       // useUTC:false => datetime ถูกอ่าน/เขียนด้วยเวลาท้องถิ่น ตรงกับที่ main.py เดิมเขียนไว้
       useUTC: config.db.useUtc,

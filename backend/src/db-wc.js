@@ -9,6 +9,7 @@
 const sql = require('mssql');
 const config = require('./config');
 const logger = require('./logger');
+const { sqlTlsOptions } = require('./sql-tls');
 
 let poolPromise = null;
 
@@ -56,8 +57,7 @@ async function getPool() {
     requestTimeout: 15000,
     pool: { max: 5, min: 0, idleTimeoutMillis: 30000 },
     options: {
-      encrypt: config.dbWc.encrypt,
-      trustServerCertificate: config.dbWc.trustServerCertificate,
+      ...sqlTlsOptions(config.dbWc.tls, 'DB(WC)'), // ACR-002: เข้ารหัส + ตรวจใบรับรอง
       enableArithAbort: true,
     },
   });

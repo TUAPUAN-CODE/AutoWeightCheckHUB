@@ -46,13 +46,25 @@ function argValue(name) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
+// โหลด .env / AW_ENV_FILE แบบเดียวกับ backend — ใช้ INTERNAL_AUTH_SECRET เซ็นคำขอ (backend รับเฉพาะคำขอที่เซ็นแล้ว)
+const config = require('../src/config');
+const internalAuth = require('../../shared/internal-auth');
+
 const APPLY = process.argv.includes('--apply');
 const API = (argValue('--api') || process.env.AUTO_WEIGHT_API || `http://127.0.0.1:${process.env.PORT || 8000}`).replace(/\/$/, '');
+// สคริปต์นี้รันบนเครื่อง server โดยผู้ดูแลระบบ → เซ็นในนามบัญชีบริการระดับ admin (บันทึกใน audit log ของ backend)
+const ADMIN_ROLE = Object.keys(config.auth.roleMap).find((r) => config.auth.roleMap[r] === 'admin');
+const SERVICE_USER = { sub: 'script:register-checkweighers', name: 'register-checkweighers', upn: 'script:register-checkweighers', roles: [ADMIN_ROLE] };
 
 async function call(method, path, body) {
-  const res = await fetch(`${API}/api${path}`, {
+  const url = new URL(`${API}/api${path}`);
+  const headers = { 'content-type': 'application/json', accept: 'application/json' };
+  if (config.auth.internalSecret) {
+    Object.assign(headers, internalAuth.sign(config.auth.internalSecret, method, url.pathname + url.search, SERVICE_USER));
+  }
+  const res = await fetch(url, {
     method,
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = null;

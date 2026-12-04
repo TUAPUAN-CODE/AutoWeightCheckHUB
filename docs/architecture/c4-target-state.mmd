@@ -1,0 +1,41 @@
+%% C4 Level 2 (Container) — Target State, R4C-0321 Real-Time Weight Monitoring System
+%% Updated for ARB concerns ACR-001..ACR-004 (Dec 2026). Render: GitHub (Mermaid) or docs/architecture/c4-target-state.svg
+flowchart TB
+  classDef person fill:#08427b,stroke:#052e56,color:#fff
+  classDef container fill:#1168bd,stroke:#0b4884,color:#fff
+  classDef db fill:#1168bd,stroke:#0b4884,color:#fff
+  classDef ext fill:#6b6b6b,stroke:#4d4d4d,color:#fff
+  classDef device fill:#8a5a00,stroke:#5c3c00,color:#fff
+  classDef ctl fill:#fff7d6,stroke:#c9a400,color:#3d3200,font-size:12px
+
+  users["<b>Plant users</b><br/>[Person]<br/>Viewer · Operator · Supervisor · Admin<br/>(browser on plant user network)"]:::person
+  entra["<b>Microsoft Entra ID</b><br/>[External system — Thai Union tenant]<br/>OIDC sign-in, MFA / Conditional Access,<br/>App roles: AutoWeight.Viewer / Operator /<br/>Supervisor / Admin"]:::ext
+  kv["<b>Approved secret store</b><br/>[Thai Union-approved, e.g. Azure Key Vault]<br/>DB passwords, client secret,<br/>session / internal secrets"]:::ext
+
+  subgraph appsrv["Application server — Windows, plant IT network (Windows Firewall: inbound 443/3000 from user subnets only, 8000 blocked)"]
+    fe["<b>Web frontend</b><br/>[Container: Node.js / Express — PM2 fork]<br/>Serves SPC dashboard pages.<br/>HTTPS :443 (TLS 1.2+, HSTS), :3000 → 301 HTTPS.<br/>Entra ID sign-in (Auth Code + PKCE),<br/>signed HttpOnly/Secure session cookie.<br/>Proxies /api with HMAC-signed user identity."]:::container
+    be["<b>Backend API</b><br/>[Container: Node.js / Express — PM2 fork, 1 instance]<br/>Listens on 127.0.0.1:8000 only.<br/>Verifies frontend signature, enforces roles,<br/>audit-logs every change.<br/>Reads scales / checkweighers, writes weights."]:::container
+    envf["<b>Secrets file</b> (AW_ENV_FILE)<br/>outside the Git repo,<br/>NTFS ACL: service account + admins"]:::ctl
+  end
+
+  subgraph dbz["Database servers — data center network"]
+    sqlaw[("<b>SQL Server — AUTO_WEIGHT</b><br/>[Database]<br/>weights, sessions, scales, settings")]:::db
+    sqlwc[("<b>SQL Server — WGTCHR</b><br/>[Database, read-only login]<br/>product codes / specs")]:::db
+  end
+
+  subgraph ot["Plant OT network — isolated VLAN (OT firewall: allow app server → devices only)"]
+    scale["<b>Weighing scales</b><br/>[Device]<br/>TCP 1052, plain ASCII stream<br/>(no TLS option on device — vendor to confirm)"]:::device
+    cw["<b>Yamato checkweighers</b><br/>[Device]<br/>OPC UA TCP 4880"]:::device
+  end
+
+  users -- "HTTPS (TLS 1.2+) :443" --> fe
+  users -. "Sign-in redirect (HTTPS)" .-> entra
+  fe -- "OIDC token request + JWKS<br/>(HTTPS, outbound)" --> entra
+  fe -- "HTTP over loopback 127.0.0.1:8000<br/>+ HMAC-signed user identity" --> be
+  be -- "TDS 1433, Encrypt=true,<br/>TrustServerCertificate=false (TLS 1.2+)" --> sqlaw
+  be -- "TDS 1433, Encrypt=true,<br/>certificate validated, read-only" --> sqlwc
+  be -- "TCP 1052, outbound only<br/>(compensating controls: OT VLAN + ACL)" --> scale
+  be -- "OPC UA 4880, read-only<br/>(SignAndEncrypt when device supports it)" --> cw
+  kv -. "deployed by admin" .-> envf
+  envf -. "loaded at start" .-> fe
+  envf -. "loaded at start" .-> be

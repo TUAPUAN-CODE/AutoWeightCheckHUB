@@ -37,8 +37,7 @@ IF NOT EXISTS (SELECT 1 FROM [dbo].[Settings] WHERE [key] = 'alert.ppkMin')
     INSERT INTO [dbo].[Settings] ([key],[value]) VALUES ('alert.ppkMin', '1.00');
 IF NOT EXISTS (SELECT 1 FROM [dbo].[Settings] WHERE [key] = 'alert.soundEnabled')
     INSERT INTO [dbo].[Settings] ([key],[value]) VALUES ('alert.soundEnabled', 'true');
-IF NOT EXISTS (SELECT 1 FROM [dbo].[Settings] WHERE [key] = 'security.historyEditPassword')
-    INSERT INTO [dbo].[Settings] ([key],[value]) VALUES ('security.historyEditPassword', '***REMOVED***');
+-- (เดิมมีการใส่รหัสแก้ไขเวลาไว้ใน security.historyEditPassword — เลิกใช้แล้ว ตรวจสิทธิ์ที่ server แทน: ARB ACR-001/003)
 GO
 
 PRINT 'Done. Sessions.inspector_name และ dbo.Settings พร้อมใช้งานแล้ว.';
