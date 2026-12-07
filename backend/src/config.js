@@ -46,7 +46,7 @@ function sqlTls(suffix) {
   };
 }
 
-const AUTH_MODES = ['off', 'entra'];
+const AUTH_MODES = ['off', 'entra', 'local'];
 const authMode = str('AUTH_MODE', 'off').toLowerCase();
 if (!AUTH_MODES.includes(authMode)) {
   throw new Error(`AUTH_MODE="${authMode}" ไม่ถูกต้อง — ใช้ได้: ${AUTH_MODES.join(' | ')}`);
@@ -61,6 +61,7 @@ module.exports = {
   auth: {
     // off   = ไม่ยืนยันตัวตน (ใช้ได้เฉพาะช่วงทดสอบ — ห้ามใช้ใน production)
     // entra = frontend ยืนยันตัวกับ Microsoft Entra ID แล้ว backend บังคับสิทธิ์ตาม role (ACR-001)
+    // local = frontend ยืนยันตัวด้วยบัญชีของระบบเอง (ชื่อผู้ใช้ + รหัสผ่าน ดู frontend/local-auth.js) — backend บังคับสิทธิ์ตาม role แบบเดียวกับ entra
     mode: authMode,
     // secret ร่วมระหว่าง frontend กับ backend (≥ 32 ตัวอักษร) — ตั้งแล้ว backend รับเฉพาะคำขอที่ frontend เซ็นเท่านั้น
     internalSecret: str('INTERNAL_AUTH_SECRET', ''),

@@ -145,7 +145,7 @@ let rowsCache = [];
 // ยังไม่เปิด Entra ID → รหัสผ่านที่ผู้ดูแลตั้งไว้บน server (HISTORY_EDIT_PASSWORD) ส่งไปตรวจที่ backend ไม่เก็บไว้ในหน้าเว็บ
 let editNeedsPassword = true;
 if (window.AW_AUTH) window.AW_AUTH.then((a) => {
-  editNeedsPassword = !(a && a.mode === 'entra');
+  editNeedsPassword = !(a && (a.mode === 'entra' || a.mode === 'local'));
   $('ePasswordRow').style.display = editNeedsPassword ? '' : 'none';
 });
 let REPORT_FORM_CODE = 'F3QCPFB8-1-01/9/2025';

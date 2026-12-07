@@ -147,11 +147,19 @@
   // ชื่อผู้ใช้ + ปุ่มออกจากระบบ (เฉพาะเมื่อ sign-in ด้วย Entra ID)
   if (window.AW_AUTH) {
     window.AW_AUTH.then((a) => {
-      if (!a || a.mode !== 'entra' || !a.user) return;
+      if (!a || (a.mode !== 'entra' && a.mode !== 'local') || !a.user) return;
       const el = bar.querySelector('#abUser');
       bar.querySelector('#abUserName').textContent = a.user.name || a.user.upn || '';
       el.title = `${a.user.upn || ''} — ออกจากระบบ`;
       el.hidden = false;
+      if (a.mode === 'local') {
+        // เมนูเฉพาะโหมดบัญชีของระบบเอง: เปลี่ยนรหัสผ่าน (ทุกคน) + จัดการผู้ใช้ (admin)
+        const wrap = el.parentNode;
+        const mk = (href, label, title) => { const x = document.createElement('a'); x.className = 'btn small'; x.href = href; x.textContent = label; x.title = title; return x; };
+        const pw = mk(`${window.AW_BASE || ''}/auth/login?change=1&forced=0&returnTo=${encodeURIComponent('/' + (location.pathname.split('/').pop() || 'monitor.html'))}`, 'รหัสผ่าน', 'เปลี่ยนรหัสผ่านของคุณ');
+        wrap.insertBefore(pw, el);
+        if (a.role === 'admin') wrap.insertBefore(mk('users.html', 'ผู้ใช้', 'จัดการผู้ใช้ + บันทึกการเข้าใช้'), pw);
+      }
     });
   }
 

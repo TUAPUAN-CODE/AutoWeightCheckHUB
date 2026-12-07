@@ -16,3 +16,6 @@ secrets/
 # ---- log ของ pm2 (มี IP / ข้อความ error ของระบบ) ----
 logs/
 *.log
+
+# ---- ข้อมูลบัญชีของ AUTH_MODE=local (ผู้ใช้ + audit) ----
+frontend/data/

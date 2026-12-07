@@ -32,14 +32,14 @@ const RULES = [
 
 const PUBLIC_PATHS = new Set(['/api/health', '/health']);
 
-const enforced = () => config.auth.mode === 'entra';
+const enforced = () => config.auth.mode === 'entra' || config.auth.mode === 'local';
 
-/** ตรวจค่าตั้งตอน start — AUTH_MODE=entra ต้องมี INTERNAL_AUTH_SECRET ที่ยาวพอ ไม่งั้นไม่ยอม start */
+/** ตรวจค่าตั้งตอน start — AUTH_MODE=entra / local ต้องมี INTERNAL_AUTH_SECRET ที่ยาวพอ ไม่งั้นไม่ยอม start */
 function checkConfig() {
   const problem = config.auth.internalSecret ? internalAuth.secretProblem(config.auth.internalSecret) : null;
   if (enforced()) {
     const missing = internalAuth.secretProblem(config.auth.internalSecret);
-    if (missing) throw new Error(`AUTH_MODE=entra: ${missing}`);
+    if (missing) throw new Error(`AUTH_MODE=${config.auth.mode}: ${missing}`);
   } else {
     if (problem) throw new Error(problem);
     logger.warn('AUTH_MODE=off — ไม่มีการยืนยันตัวตน/สิทธิ์ ใช้ได้เฉพาะช่วงทดสอบ ห้ามใช้ใน production (ARB ACR-001)');

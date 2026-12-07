@@ -59,7 +59,7 @@ function safeEqual(a, b) {
  * @returns {null | { status: number, error: string }}
  */
 function closedSessionEditDenied(req) {
-  if (config.auth.mode === 'entra') {
+  if (config.auth.mode !== 'off') {
     return auth.hasLevel(req, 'supervisor') ? null : { status: 403, error: 'แก้ไขเอกสารที่ปิดแล้วต้องมีสิทธิ์ Supervisor' };
   }
   const expected = config.auth.historyEditPassword;

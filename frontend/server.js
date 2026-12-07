@@ -26,6 +26,7 @@ if (process.env.AW_ENV_FILE) require('dotenv').config({ path: process.env.AW_ENV
 
 const internalAuth = require('../shared/internal-auth');
 const { createEntraAuth } = require('./auth');
+const { createLocalAuth } = require('./local-auth');
 
 const env = (name, fallback = '') => {
   const v = process.env[name];
@@ -64,7 +65,7 @@ function fail(msg) {
   logErr(msg);
   process.exit(1);
 }
-if (!['off', 'entra'].includes(AUTH_MODE)) fail(`AUTH_MODE="${AUTH_MODE}" ไม่ถูกต้อง — ใช้ได้: off | entra`);
+if (!['off', 'entra', 'local'].includes(AUTH_MODE)) fail(`AUTH_MODE="${AUTH_MODE}" ไม่ถูกต้อง — ใช้ได้: off | entra | local`);
 if (!['TLSv1.2', 'TLSv1.3'].includes(TLS_MIN_VERSION)) fail('TLS_MIN_VERSION ต้องเป็น TLSv1.2 หรือ TLSv1.3');
 if (INTERNAL_SECRET && internalAuth.secretProblem(INTERNAL_SECRET)) fail(internalAuth.secretProblem(INTERNAL_SECRET));
 
@@ -90,6 +91,32 @@ if (AUTH_MODE === 'entra') {
   });
 }
 
+let local = null;
+if (AUTH_MODE === 'local') {
+  const missing = ['SESSION_SECRET', 'PUBLIC_BASE_URL', 'INTERNAL_AUTH_SECRET'].filter((k) => !env(k));
+  if (missing.length) fail(`AUTH_MODE=local ต้องตั้งค่า: ${missing.join(', ')}`);
+  if (env('SESSION_SECRET').length < 32) fail('SESSION_SECRET ต้องยาวอย่างน้อย 32 ตัวอักษร');
+  const dataDir = env('LOCAL_AUTH_DIR') || path.join(__dirname, 'data'); // ไฟล์ผู้ใช้ + audit — อยู่นอก git (ดู .gitignore)
+  local = createLocalAuth({
+    publicBaseUrl: PUBLIC_BASE_URL,
+    sessionSecret: env('SESSION_SECRET'),
+    sessionTtlHours: Number(env('SESSION_TTL_HOURS', '12')),
+    usersFile: path.join(dataDir, 'local-users.json'),
+    auditFile: path.join(dataDir, 'local-audit.log'),
+    maxFailed: Number(env('LOCAL_MAX_FAILED', '5')),
+    lockMinutes: Number(env('LOCAL_LOCK_MINUTES', '15')),
+    seedQc: envBool('LOCAL_SEED_QC', true),
+    seedQcPassword: env('LOCAL_SEED_QC_PASSWORD', 'QC'),
+    seedQcMustChange: envBool('LOCAL_SEED_QC_MUST_CHANGE', false),
+    adminUser: env('LOCAL_ADMIN_USER', 'admin'),
+    adminPassword: env('LOCAL_ADMIN_PASSWORD', ''),
+    log,
+    logErr,
+    logWarn,
+  });
+  local.seed().catch((err) => fail(`สร้างบัญชีเริ่มต้นไม่ได้: ${err.message}`)); // ไฟล์ผู้ใช้ยังว่าง → สร้าง QC/QC (และ admin ถ้าตั้ง LOCAL_ADMIN_PASSWORD)
+}
+
 const app = express();
 app.disable('x-powered-by');
 if (TRUST_PROXY) app.set('trust proxy', 1);
@@ -109,6 +136,9 @@ app.get('/healthz', (_req, res) => res.json({ ok: true, auth: AUTH_MODE, https: 
 if (entra) {
   entra.mount(app);
   app.use(entra.gate);
+} else if (local) {
+  local.mount(app);
+  app.use(local.gate);
 } else {
   app.get('/auth/me', (_req, res) => res.json({ mode: 'off' }));
 }
