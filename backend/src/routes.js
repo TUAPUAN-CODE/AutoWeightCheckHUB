@@ -159,6 +159,9 @@ router.get('/status', async (_req, res) => {
 
 router.get('/health', (_req, res) => res.json({ ok: true }));
 
+// คำอธิบาย API (OpenAPI 3) — สร้างจากโค้ดด้วย scripts/gen-openapi.js (NF5.06)
+router.get('/openapi.json', (_req, res) => res.sendFile(require('path').join(__dirname, '..', 'openapi.json')));
+
 // ===================================================================== scales
 router.get('/scales', async (_req, res) => {
   res.json({ scales: manager.list() });

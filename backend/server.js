@@ -17,6 +17,7 @@ const express = require('express');
 const config = require('./src/config');
 const logger = require('./src/logger');
 const auth = require('./src/auth');
+const auditLog = require('./src/audit-log');
 const { warnIfInsecure } = require('./src/sql-tls');
 const routes = require('./src/routes');
 const manager = require('./src/scale-manager');
@@ -35,12 +36,14 @@ app.use(express.json());
 // ทุกคำขอ (ยกเว้น /api/health) ต้องมาจาก frontend ที่เซ็นด้วย INTERNAL_AUTH_SECRET แล้วตรวจสิทธิ์ตาม role — ACR-001/004
 app.use(auth.authenticate, auth.authorize);
 
-// audit trail: ทุกคำขอที่แก้ข้อมูล บันทึกว่าใคร ทำอะไร ผลเป็นอย่างไร
+// audit trail: ทุกคำขอที่แก้ข้อมูล บันทึกว่าใคร ทำอะไร ผลเป็นอย่างไร (ข้อความใน pm2 log) — ข้อมูลเดียวกันนี้เขียนเป็น JSON ลงไฟล์ด้วย (audit-log.js)
 app.use((req, res, next) => {
   if (req.method === 'GET' || req.method === 'HEAD') return next();
   res.on('finish', () => logger.info(`audit: ${auth.actor(req) || 'anonymous'} ${req.method} ${req.originalUrl} -> ${res.statusCode}`));
   next();
 });
+// audit แบบ JSON (SIEM / รายงานการใช้งาน) — รวมคำขออ่านที่เป็นการใช้งานของคน ไม่รวม polling
+app.use(auditLog.middleware(auth.actor, (req) => (req.user && req.user.level ? auth.levelName(req.user.level) : null)));
 
 app.use('/api', routes);
 // alias ให้เข้ากันได้กับ endpoint เดิมของฝั่ง Python (/status, /recent, /start, /stop)

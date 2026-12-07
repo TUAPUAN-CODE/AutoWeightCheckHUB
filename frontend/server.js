@@ -130,7 +130,11 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.get('/healthz', (_req, res) => res.json({ ok: true, auth: AUTH_MODE, https: HTTPS_ENABLED }));
+// ชื่อองค์กร (หัว PDF) + ระดับความลับของข้อมูล (NF5.03) — ตั้งใน .env: SITE_COMPANY_NAME, DATA_CLASSIFICATION (Public|Internal|Confidential|Restricted)
+const SITE = { company: env('SITE_COMPANY_NAME', 'i-Tail Corporation Public Company Limited'), classification: env('DATA_CLASSIFICATION', 'Internal') };
+app.use((_req, res, next) => { res.set('x-data-classification', SITE.classification); next(); });
+app.get('/healthz', (_req, res) => res.json({ ok: true, auth: AUTH_MODE, https: HTTPS_ENABLED, classification: SITE.classification }));
+app.get('/site-config', (_req, res) => { res.set('cache-control', 'no-store'); res.json(SITE); });
 
 // ------------------------------------------------------------------ sign-in (Entra ID)
 if (entra) {
@@ -164,7 +168,7 @@ app.use('/api', rejectCrossSite, express.raw({ type: '*/*', limit: '1mb' }), asy
     for (const h of FORWARD_HEADERS) if (req.headers[h]) init.headers[h] = req.headers[h];
     if (INTERNAL_SECRET) {
       const u = new URL(target);
-      Object.assign(init.headers, internalAuth.sign(INTERNAL_SECRET, req.method, u.pathname + u.search, req.user || null));
+      Object.assign(init.headers, internalAuth.sign(INTERNAL_SECRET, req.method, u.pathname + u.search, { ...(req.user || { anonymous: true, roles: [] }), ip: String(req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '') }));
     }
     if (!['GET', 'HEAD'].includes(req.method) && Buffer.isBuffer(req.body) && req.body.length) {
       init.body = req.body;

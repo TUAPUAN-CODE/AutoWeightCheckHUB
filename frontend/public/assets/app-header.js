@@ -17,6 +17,9 @@
   window.AW_BASE = base;
   if (typeof window.fetch !== 'function') return;
   const orig = window.fetch.bind(window);
+  // ชื่อองค์กร + ระดับความลับของข้อมูล (NF5.03 / NF10.02) — ตั้งที่ server ผ่าน SITE_COMPANY_NAME / DATA_CLASSIFICATION
+  window.AW_SITE_P = orig(base + '/site-config', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  window.AW_SITE_P.then((s) => { window.AW_SITE = s || {}; });
   const me = () => orig(base + '/auth/me', { cache: 'no-store', headers: { accept: 'application/json' } });
   window.AW_AUTH = me()
     .then((r) => (r.ok ? r.json() : { mode: 'entra', user: null, roles: [] }))
@@ -99,6 +102,7 @@
           </a>`).join('')}
       </nav>
       <div class="ab-right">
+        <span class="ab-class" id="abClass" title="ระดับความลับของข้อมูล (Data classification)" hidden></span>
         <div class="ab-clock" aria-live="off"><b id="abTime">--:--:--</b><small id="abDate"></small></div>
         <div class="ab-tools">
           <a class="btn small ab-user" id="abUser" href="auth/logout" hidden title="ออกจากระบบ">${icon('power')}<span id="abUserName"></span></a>
@@ -162,6 +166,14 @@
       }
     });
   }
+
+  if (window.AW_SITE_P) window.AW_SITE_P.then((s) => {
+    if (!s || !s.classification) return;
+    const el = bar.querySelector('#abClass');
+    el.textContent = String(s.classification).toUpperCase();
+    el.dataset.level = String(s.classification).toLowerCase();
+    el.hidden = false;
+  });
 
   const tEl = bar.querySelector('#abTime');
   const dEl = bar.querySelector('#abDate');

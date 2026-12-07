@@ -109,4 +109,4 @@ function actor(req) {
   return req.user && !req.user.anonymous ? req.user.upn || req.user.name || req.user.sub || null : null;
 }
 
-module.exports = { checkConfig, authenticate, authorize, hasLevel, actor, levelOf, LEVELS, RULES };
+module.exports = { checkConfig, authenticate, authorize, hasLevel, actor, levelOf, levelName, LEVELS, RULES };

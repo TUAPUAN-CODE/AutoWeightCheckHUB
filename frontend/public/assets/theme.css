@@ -357,3 +357,10 @@ table.table tbody tr:hover td{background:var(--blue-25);}
 ::-webkit-scrollbar-thumb:hover{background:#B9C3D2;}
 
 @media print{ #appbar{display:none !important;} }
+
+/* ป้ายระดับความลับของข้อมูล (NF5.03) */
+#appbar .ab-class{display:inline-block; padding:3px 9px; border-radius:99px; font-size:11px; font-weight:700; letter-spacing:.06em;
+  background:var(--blue-50,#EEF4FF); color:var(--blue-700,#1D4ED8); border:1px solid var(--blue-200,#C7D8FE);}
+#appbar .ab-class[data-level="confidential"], #appbar .ab-class[data-level="restricted"]{background:var(--bad-bg); color:var(--bad); border-color:var(--bad-line);}
+#appbar .ab-class[hidden]{display:none;}
+@media (max-width:760px){ #appbar .ab-class{display:none;} }

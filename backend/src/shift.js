@@ -14,8 +14,17 @@
  * ดังนั้นถ้าเวลา < 06:00 ให้ถือว่าเป็น NS ของ "เมื่อวาน" (เพราะกะ NS เริ่มเมื่อวาน 17:30)
  */
 
-const DS_START_MIN = 6 * 60; // 06:00
-const NS_START_MIN = 17 * 60 + 30; // 17:30
+// เวลาเริ่มกะ ตั้งได้ใน .env เพื่อใช้กับโรงงานอื่น (NF10.02): SHIFT_DS_START=06:00  SHIFT_NS_START=17:30  (ค่าเริ่มต้นตามโรงงานเดิม)
+function parseHm(name, fallback) {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(raw).trim());
+  if (!m) throw new Error(`${name}="${raw}" ไม่ถูกต้อง — ใช้รูปแบบ HH:MM เช่น 06:00`);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+const DS_START_MIN = parseHm('SHIFT_DS_START', 6 * 60); // 06:00
+const NS_START_MIN = parseHm('SHIFT_NS_START', 17 * 60 + 30); // 17:30
+if (DS_START_MIN >= NS_START_MIN) throw new Error('SHIFT_DS_START ต้องมาก่อน SHIFT_NS_START');
 
 function dateOnly(d) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());

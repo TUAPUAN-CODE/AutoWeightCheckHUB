@@ -66,7 +66,7 @@
   <div class="f-field"><label>สถานะ</label><select id="fStatus"><option value="">ทั้งหมด</option><option value="running">กำลังทำ</option><option value="completed">เสร็จแล้ว</option><option value="aborted">ยกเลิก</option></select></div>
   <div class="f-field"><label>วันที่ (จาก)</label><input type="date" id="fFrom"></div>
   <div class="f-field"><label>วันที่ (ถึง)</label><input type="date" id="fTo"></div>
-  <div class="f-actions"><button class="btn primary" id="btnFilter" type="button"><svg class="i"><use href="assets/icons.svg#search"></use></svg>ค้นหา</button><button class="btn" id="btnClear" type="button">ล้างตัวกรอง</button></div>
+  <div class="f-actions"><button class="btn primary" id="btnFilter" type="button"><svg class="i"><use href="assets/icons.svg#search"></use></svg>ค้นหา</button><button class="btn" id="btnClear" type="button">ล้างตัวกรอง</button><button class="btn" id="btnCsv" type="button" title="ส่งออกรายการตามตัวกรองทั้งหมด (ไม่จำกัดตามหน้า) เป็นไฟล์ CSV">ส่งออก CSV</button></div>
 </div>
 
 <div class="table-wrap">
@@ -256,6 +256,41 @@ async function load(){
     $('tbody').innerHTML = `<tr><td class="empty" colspan="17">โหลดข้อมูลไม่สำเร็จ: ${err.message}</td></tr>`;
   }
 }
+
+/** ส่งออกรายการเอกสารตามตัวกรองปัจจุบัน เป็น CSV (UTF-8 BOM — เปิดใน Excel ได้) — NF5.05 · ดึงทีละ 1000 แถวจนครบ (ทุกหน้า) */
+const CSV_COLS = [
+  ['id','เลขที่เอกสาร'], ['report_date_be','วันที่ (กะ)'], ['shift','กะ'], ['line','Line'], ['serial_no','S/N'], ['group_code','Group Code'], ['product_code','Product Code'],
+  ['start_time','เริ่ม'], ['end_time','หยุด'], ['status','สถานะ'], ['inspector_name','ผู้ตรวจสอบ'], ['remark','หมายเหตุ'],
+  ['reading_count','จำนวนค่า'], ['avg_weight','ค่าเฉลี่ย'], ['min_weight','ต่ำสุด'], ['max_weight','สูงสุด'], ['out_of_spec_count','เกินเกณฑ์'],
+];
+const csvCell = (v) => {
+  let s = v == null ? '' : String(v);
+  if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s; // กัน CSV injection (Excel รันสูตรจากช่องที่ขึ้นต้นด้วย = + - @)
+  return '"' + s.replace(/"/g, '""') + '"';
+};
+async function exportCsv(){
+  const btn = $('btnCsv'); const label = btn.textContent; btn.disabled = true;
+  try{
+    const f = currentFilters(); const out = [];
+    for(let page = 1; page <= 200; page++){
+      const qs = new URLSearchParams({ sortBy: state.sortBy, sortDir: state.sortDir, page, pageSize: 1000 });
+      Object.entries(f).forEach(([k,v]) => { if(v) qs.set(k, v); });
+      const data = await api('/api/sessions?' + qs.toString());
+      out.push(...(data.rows || []));
+      btn.textContent = `กำลังดึง… ${out.length}`;
+      if(!data.rows || data.rows.length < 1000) break;
+    }
+    const cls = (window.AW_SITE && window.AW_SITE.classification) || '';
+    const lines = [CSV_COLS.map(c => csvCell(c[1])).join(',')].concat(out.map(r => CSV_COLS.map(c => csvCell(r[c[0]])).join(',')));
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    const d = new Date(); const p2 = (n) => String(n).padStart(2, '0');
+    a.download = `sessions_${d.getFullYear()}${p2(d.getMonth()+1)}${p2(d.getDate())}_${p2(d.getHours())}${p2(d.getMinutes())}${cls ? '_' + cls.toUpperCase() : ''}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }catch(err){ alert('ส่งออก CSV ไม่สำเร็จ: ' + err.message); }
+  finally{ btn.disabled = false; btn.textContent = label; }
+}
+$('btnCsv').addEventListener('click', exportCsv);
 
 async function exportRowPdf(docId){
   const row = rowsCache.find(r => Number(r.id) === docId);
