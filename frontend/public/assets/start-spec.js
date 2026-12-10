@@ -69,6 +69,7 @@
     let editOpen = false;
     let seq = 0;
     let localErr = '';
+    let loadErr = '';
 
     function cells(sp) {
       return `<div class="ss-grid">${NW_FIELDS.map(([lab, k]) =>
@@ -138,9 +139,18 @@
     }
 
     function render() {
-      if (!info) { box.style.display = 'none'; box.innerHTML = ''; return; }
       box.style.display = '';
       box.className = 'ss-box';
+      if (!info) {
+        // ยังไม่มีรหัสสินค้า / กำลังโหลด / โหลดไม่ได้ → แสดงกล่องไว้ตลอด (Dropdown ยังกดไม่ได้) ให้พนักงานเห็นว่ามีขั้นตอนนี้
+        const msg = loadErr ? `โหลดค่าควบคุมของรหัสนี้ไม่ได้ — ${esc(loadErr)}` : (code ? 'กำลังโหลดค่าควบคุม…' : 'เลือก Product Code ก่อน — จะแสดงค่าควบคุม (LCL · Target · UCL · Max Net Weight) ของแต่ละที่มาให้เลือก');
+        box.innerHTML = `
+          <div class="ss-head"><div><span class="ss-title">ที่มาของค่าควบคุม</span>
+            <span class="ss-sub">LCL · Target · UCL · Max Net Weight</span></div></div>
+          <div class="ss-src"><select data-ss="src" disabled aria-label="ที่มาของค่าควบคุม"><option>— ระบบ / เครื่องชั่ง / คีย์เอง —</option></select></div>
+          <div class="ss-area" data-ss="area"><div class="ss-note${loadErr ? ' ss-warn' : ''}">${msg}</div></div>`;
+        return;
+      }
       const notes = (info.notes || []).map((n) => `<div class="ss-note ss-warn">${esc(n)}</div>`).join('');
       const ids = ['database', 'machine', 'manual'];
       box.innerHTML = `
@@ -206,6 +216,7 @@
       const sameCode = c === code;
       code = c;
       const scaleId = getScaleId();
+      loadErr = '';
       if (!c || scaleId == null) { info = null; render(); return; }
       if (!sameCode) { pick = null; manual = {}; editOpen = false; localErr = ''; }
       const my = ++seq;
@@ -217,7 +228,7 @@
         if (!pick || !choice(pick).available) pick = pick === 'manual' ? 'manual' : (r.default_source || null);
       } catch (e) {
         if (my !== seq) return;
-        info = null;
+        info = null; loadErr = e && e.message ? e.message : 'ติดต่อเซิร์ฟเวอร์ไม่ได้';
       }
       render();
     }
@@ -240,7 +251,7 @@
     }
     function fail(msg) { return { ok: false, error: msg }; }   // caller แสดงข้อความ (ไม่ซ้ำในกล่อง)
 
-    function reset() { info = null; code = ''; pick = null; manual = {}; editOpen = false; localErr = ''; seq++; render(); }
+    function reset() { info = null; loadErr = ''; code = ''; pick = null; manual = {}; editOpen = false; localErr = ''; seq++; render(); }
 
     return { refresh, validate, reset, get info() { return info; } };
   }
