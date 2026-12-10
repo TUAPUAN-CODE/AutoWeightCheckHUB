@@ -284,7 +284,7 @@ async function exportRowPdf(docId){
       inspectorName: s.inspector_name || '-',
       remark: s.remark || '',
       formCode: REPORT_FORM_CODE,
-      nwTarget: s.nw_target, nwUcl: s.nw_ucl, nwLcl: s.nw_lcl, nwUwl: s.nw_uwl, nwLwl: s.nw_lwl,
+      nwTarget: s.nw_target, nwUcl: s.nw_ucl, nwLcl: s.nw_lcl, nwUwl: s.nw_uwl, nwLwl: s.nw_lwl, nwMax: s.nw_max,
       rows, startTime: s.start_time, endTime: s.end_time, dateStr,
       rangeLabel: `${fmtDT(s.start_time)} – ${fmtDT(s.end_time)}`,
       docLabel: s.id,

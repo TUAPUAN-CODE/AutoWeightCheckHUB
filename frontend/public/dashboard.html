@@ -13,7 +13,7 @@
     --ok:        #1D4ED8;               /* ค่าในสเปก / ค่าจริง */
     --ok-dim:    rgba(29,78,216,0.10);
     --target:    #F57C1F;               /* target / โซนเตือน */
-    --limit:     #D23A31;               /* LSL/USL / หลุดสเปก */
+    --limit:     #D23A31;               /* LCL/UCL / หลุดสเปก */
     --limit-dim: rgba(210,58,49,0.09);
     --ctrl:      #6C84B8;               /* control limit (เส้นประ) */
 
@@ -48,6 +48,12 @@
     font-size:12.5px; font-weight:500; cursor:pointer; transition:background .15s, color .15s;
   }
   .range-btn:hover{background:var(--surface-2); color:var(--ink);}
+  .vm-switch{display:flex; align-items:center; gap:4px; font-size:12px; margin-left:8px;}
+  .vm-btn{border:1px solid var(--hairline); background:transparent; color:var(--ink-2, inherit); padding:3px 10px; border-radius:999px; cursor:pointer; font:inherit; font-size:12px;}
+  .vm-btn:hover{background:var(--surface-2); color:var(--ink);}
+  .vm-btn.active{background:var(--blue-50); border-color:var(--blue-100); color:var(--blue-700); font-weight:600;}
+  .vm-btn.active.reject{background:#FDECEA; border-color:#F3B8B2; color:var(--limit);}
+  .vm-note{font-size:12px; color:var(--limit); font-weight:600; margin-left:6px;}
   .range-btn.active{background:var(--blue-50); border-color:var(--blue-100); color:var(--blue-700); font-weight:600;}
   .range-sep{width:1px; height:18px; background:var(--hairline); margin:0 4px;}
   .time-input{height:30px; width:76px; padding:0 8px; font-size:12.5px; border-radius:8px; text-align:center;}
@@ -161,6 +167,7 @@
 <body data-page="dashboard">
 <script src="assets/app-header.js"></script>
 <script src="assets/hist-bins.js"></script>
+<script src="assets/start-spec.js"></script>
 <div class="wrap">
 
   <div class="spec-warn" id="specWarn" hidden></div>
@@ -179,26 +186,7 @@
       <input id="dInspector" placeholder="ชื่อ-นามสกุล">
       <label>หมายเหตุ (Remark)</label>
       <input id="dRemark" placeholder="ไม่บังคับ">
-      <div id="dSpecBox" style="display:none; margin-top:14px; padding:10px 12px; border:1px solid var(--hairline); border-radius:12px; background:var(--surface-2);">
-        <div style="display:flex; align-items:flex-start; gap:10px; justify-content:space-between;">
-          <div id="dSpecText" style="font-size:13px; line-height:1.6;"></div>
-          <button type="button" class="btn small" id="dSpecEditBtn" style="display:none; white-space:nowrap;">แก้ไขค่านี้</button>
-        </div>
-        <div id="dSpecEdit" style="display:none; margin-top:10px;">
-          <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:8px;">
-            <div><span class="hint">Target</span><input type="number" step="any" data-sk="nwTarget"></div>
-            <div><span class="hint">LCL</span><input type="number" step="any" data-sk="nwLCL"></div>
-            <div><span class="hint">LWL</span><input type="number" step="any" data-sk="nwLWL"></div>
-            <div><span class="hint">UWL</span><input type="number" step="any" data-sk="nwUWL"></div>
-            <div><span class="hint">UCL</span><input type="number" step="any" data-sk="nwUCL"></div>
-          </div>
-          <div class="hint" style="margin-top:6px;">ค่าที่แก้เก็บในเครื่อง (ไม่เขียนกลับ WGTCHR) ใช้กับรหัสนี้ต่อไปจนกว่าจะล้าง · ช่องที่ไม่แก้ใช้ค่าจากฐานข้อมูล</div>
-          <div style="display:flex; gap:8px; margin-top:8px;">
-            <button type="button" class="btn small primary" id="dSpecSave">บันทึกค่าที่แก้</button>
-            <button type="button" class="btn small" id="dSpecClear" style="display:none;">ล้างค่าที่แก้ (ใช้ค่าจากฐานข้อมูล)</button>
-          </div>
-        </div>
-      </div>
+      <div id="dSpecBox" style="display:none;"></div>
       <label>นับข้อมูลตั้งแต่เวลา <span class="hint">— ย้อนหลังได้ ดึงชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารเข้ามา</span></label>
       <input type="datetime-local" id="dStart" step="60">
       <label>ถึงเวลา <span class="hint">— เว้นว่าง = เอกสารยังเดินต่อ · ใส่ = เอกสารย้อนหลังที่จบแล้ว</span></label>
@@ -259,6 +247,12 @@
             <input type="text" id="rangeTo" class="time-input" placeholder="HH:MM" inputmode="numeric" maxlength="5" autocomplete="off">
             <button class="range-btn" id="applyCustomRange">Apply</button>
           </div>
+          <div class="vm-switch" id="viewModeSwitch" role="group" aria-label="มุมมองข้อมูล">
+            <span style="color:var(--text-faint); margin-right:2px;">แสดง</span>
+            <button type="button" class="vm-btn active" data-vm="normal" title="แสดงน้ำหนักทุกชิ้นตามปกติ">ปกติ (ทั้งหมด)</button>
+            <button type="button" class="vm-btn" data-vm="reject" title="แสดงเฉพาะน้ำหนักสุทธิที่เกิน Target (มากกว่า Target) — กราฟ, Histogram, KPI คิดจากชิ้นเหล่านี้เท่านั้น · การแจ้งเตือนเสียงยังคิดจากทุกชิ้น">Reject (เกิน Target)</button>
+            <span class="vm-note" id="viewModeNote"></span>
+          </div>
         </div>
         <div class="xl-head-r">
           <button class="btn small" id="btnMuteAlert" style="display:none;"><svg class="i"><use href="assets/icons.svg#mute"></use></svg>หยุดเสียงเตือน</button>
@@ -308,7 +302,16 @@
 </div>
 
 <script>
-const SPEC = { LSL:80.5, TARGET:82, USL:85 };
+// สเปกน้ำหนักสุทธิ: LSL = LCL, UCL = ขอบบนของ Control, MAX = Max Net Weight (ถ้ามี)
+// USL = เพดานที่ยังนับว่า "ผ่าน" = MAX ถ้ามี (และมากกว่า UCL) ไม่งั้น UCL — น้ำหนักที่เกิน UCL แต่ไม่เกิน MAX ยังอยู่ใน Spec
+// (โค้ดทุกส่วนที่ตัดสินผ่าน/ไม่ผ่าน, Cp/Cpk, โซนสี ใช้ SPEC.LSL / SPEC.USL นี้)
+const SPEC = { LSL:80.5, TARGET:82, UCL:85, MAX:null, USL:85 };
+function setSpec({ TARGET, LSL, UCL, MAX }){
+  const ucl = Number(UCL), mx = (MAX != null && MAX !== '' && Number.isFinite(Number(MAX)) && Number(MAX) > ucl) ? Number(MAX) : null;
+  Object.assign(SPEC, { TARGET:Number(TARGET), LSL:Number(LSL), UCL:ucl, MAX:mx, USL: mx != null ? mx : ucl });
+}
+/** ป้ายของเส้นเพดานผ่าน: Max ถ้ามี ไม่งั้น UCL */
+const upperName = ()=> SPEC.MAX != null ? 'Max NW' : 'UCL';
 let CURRENT_SESSION = null; // เอกสาร (session) ที่กำลังรันอยู่บนเครื่องที่กำลังดู — null ถ้าไม่มี
 const BUFFER_MAX = 20000;   // แถวรายชิ้นที่เก็บในหน้าเว็บ — ใช้วาดคอลัมน์กราฟ / ปุ่ม 5m–1h / สัญญาณ SPC (ที่ 170 ชิ้น/นาที ≈ 2 ชม.)
                            // ตัวเลขทั้งหมด (Mean, σ, Cp/Cpk, ผ่าน-ไม่ผ่าน, การกระจาย) ไม่ได้มาจาก buffer นี้ แต่จาก VS = ตาราง น้ำหนัก → จำนวนชิ้น ของ "ทั้งหมด" (ไม่จำกัดจำนวนชิ้น)
@@ -419,13 +422,53 @@ function viewLabel(){
   return `ทั้งหมด · ${sc.label}`;
 }
 /** ตัวเลขทั้งหมดบนจอคิดจากชุดนี้: ทั้งหมด = ทุกชิ้นของเอกสาร / กะ · ช่วง HH:MM = ทุกชิ้นในช่วง · 5m–1h = ชิ้นใน buffer */
-function getVS(){
-  if(useCustomRange && customFrom && customTo) return customVS || VS.fromRows(getView());
+function getVSAll(){
+  if(useCustomRange && customFrom && customTo) return customVS || VS.fromRows(getViewAll());
   if(selectedRangeMs == null && scopeVS && SCOPE && SCOPE.key === currentScope().key) return scopeVS;
-  return VS.fromRows(getView());
+  return VS.fromRows(getViewAll());
 }
 
+// ---------- มุมมอง: ปกติ | Reject ----------
+// Reject = แสดงเฉพาะน้ำหนักสุทธิที่ "เลย Target" (มากกว่า Target) — กราฟ / Histogram / KPI คิดจากชิ้นเหล่านี้
+// ปกติ = ทุกชิ้น · การแจ้งเตือน (เสียง/ป้าย Cp-Cpk) คิดจากทุกชิ้นเสมอ (ใช้ getVSAll) ไม่ขึ้นกับมุมมองนี้
+// เปลี่ยนเงื่อนไข Reject ได้ที่ isRejectValue() จุดเดียว
+let VIEW_MODE = (()=>{ try{ return localStorage.getItem('dash_view_mode') === 'reject' ? 'reject' : 'normal'; }catch(e){ return 'normal'; } })();
+const rejectOn = ()=> VIEW_MODE === 'reject';
+const isRejectValue = (v)=> v > SPEC.TARGET;
+let _rjCache = { key:null, vs:null };
+function getVS(){
+  const vs = getVSAll();
+  if(!rejectOn()) return vs;
+  const key = `${vs.id}|${vs.ver}|${vs.n}|${SPEC.TARGET}`;
+  if(_rjCache.key === key) return _rjCache.vs;
+  const o = new VS();
+  for(const [v, c] of vs.m) if(isRejectValue(v)){ o.m.set(v, c); o.n += c; }
+  o.ver = 1;
+  _rjCache = { key, vs:o };
+  return o;
+}
 function getView(){
+  const rows = getViewAll();
+  return rejectOn() ? rows.filter(r => isRejectValue(r.value)) : rows;
+}
+function renderViewModeUI(){
+  document.querySelectorAll('#viewModeSwitch .vm-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.vm === VIEW_MODE);
+    b.classList.toggle('reject', b.dataset.vm === 'reject');
+  });
+  const note = document.getElementById('viewModeNote');
+  if(!note) return;
+  if(!rejectOn()){ note.textContent = ''; return; }
+  const all = getVSAll(), n = getVS().n;
+  note.textContent = `เฉพาะที่เกิน Target ${SPEC.TARGET} g · ${n.toLocaleString('en-US')} จาก ${all.n.toLocaleString('en-US')} ชิ้น`;
+}
+document.querySelectorAll('#viewModeSwitch .vm-btn').forEach(b => b.addEventListener('click', () => {
+  VIEW_MODE = b.dataset.vm === 'reject' ? 'reject' : 'normal';
+  try{ localStorage.setItem('dash_view_mode', VIEW_MODE); }catch(e){ /* ใช้ได้เฉพาะรอบนี้ */ }
+  safeRender(renderAll, 'renderAll (view mode)');
+}));
+
+function getViewAll(){
   if(useCustomRange && customFrom && customTo){
     // customBuffer = ชุดข้อมูลที่ดึงจาก backend เฉพาะช่วงเวลาที่เลือก (ย้อนได้ไกลกว่า buffer ปกติ)
     // หมายเหตุ: custom range ผู้ใช้เลือกเวลาที่ต้องการดูเองตรงๆ แล้ว จึงไม่ sessionScope ซ้อนอีกชั้น
@@ -697,12 +740,12 @@ function machineSpec(){
   const L = sc && sc.device_type === 'opcua' && sc.cw && sc.cw.limits;
   if(!(L && L.target != null && L.lo != null && L.hi != null)) return null;
   const c = sc.cw;
-  return { TARGET:Number(L.target), LSL:Number(L.lo), USL:Number(L.hi), program: (c.program_no != null || c.program_name) ? `No.${c.program_no ?? '-'} ${c.program_name || ''}`.trim() : '' };
+  return { TARGET:Number(L.target), LSL:Number(L.lo), UCL:Number(L.hi), MAX:null, USL:Number(L.hi), program: (c.program_no != null || c.program_name) ? `No.${c.program_no ?? '-'} ${c.program_name || ''}`.trim() : '' };
 }
 /** checkweigher ที่ยังไม่เริ่มเอกสาร — ใช้สเปกตามโปรแกรมบนเครื่องแทนค่าตั้งต้น */
 function applyCheckweigherSpec(){
   const m = machineSpec();
-  if(m){ SPEC.TARGET = m.TARGET; SPEC.LSL = m.LSL; SPEC.USL = m.USL; SPEC_INFO.src = 'machine'; }
+  if(m){ setSpec(m); SPEC_INFO.src = 'machine'; }
 }
 
 // ================= สเปกเอกสาร vs สเปกบนเครื่อง =================
@@ -730,7 +773,7 @@ function renderSpecWarn(){
   const box = document.getElementById('specWarn');
   if(!box) return;
   const I = SPEC_INFO;
-  const fmtS = (x)=> `Target ${x.TARGET} g (${x.LSL}–${x.USL})`;
+  const fmtS = (x)=> `Target ${x.TARGET} g (LCL ${x.LSL} – ${x.MAX != null ? 'Max' : 'UCL'} ${x.USL})`;
   if(I.mismatch){
     const useM = I.src === 'machine';
     box.innerHTML = `${icon('alert')}<div class="sw-text"><b>สเปกในเอกสารไม่ตรงกับโปรแกรมบนเครื่อง</b>
@@ -750,22 +793,22 @@ function renderSpecWarn(){
   }
 }
 
-/** ดึงเอกสาร (session) ที่กำลังรันอยู่บนเครื่องที่กำลังดู แล้วอัปเดต SPEC (LSL/TARGET/USL) ให้ตรงกับ ProductCode จริง */
+/** ดึงเอกสาร (session) ที่กำลังรันอยู่บนเครื่องที่กำลังดู แล้วอัปเดต SPEC (LCL/TARGET/UCL) ให้ตรงกับ ProductCode จริง */
 async function loadCurrentSession(){
   if(SCALE_ID == null) return;
   try{
     const data = await api(`/api/sessions?scaleId=${SCALE_ID}&status=running&pageSize=1`);
     const s = (data.rows && data.rows[0]) || null;
     CURRENT_SESSION = s;
-    const doc = (s && s.nw_target != null) ? {
-      TARGET: Number(s.nw_target),
-      LSL: Number(s.nw_lcl != null ? s.nw_lcl : s.nw_target),
-      USL: Number(s.nw_ucl != null ? s.nw_ucl : s.nw_target),
-    } : null;
+    const doc = (s && s.nw_target != null) ? (()=>{
+      const ucl = Number(s.nw_ucl != null ? s.nw_ucl : s.nw_target);
+      const mx = s.nw_max != null && Number(s.nw_max) > ucl ? Number(s.nw_max) : null;
+      return { TARGET: Number(s.nw_target), LSL: Number(s.nw_lcl != null ? s.nw_lcl : s.nw_target), UCL: ucl, MAX: mx, USL: mx != null ? mx : ucl };
+    })() : null;
     const mach = machineSpec();
     SPEC_INFO = { src:'default', doc, machine:mach, mismatch: specMismatch(doc, mach), offData:false };
     if(doc && !(SPEC_INFO.mismatch && specPref() === 'machine')){
-      Object.assign(SPEC, { TARGET:doc.TARGET, LSL:doc.LSL, USL:doc.USL }); SPEC_INFO.src = 'doc';
+      setSpec(doc); SPEC_INFO.src = 'doc';
     } else {
       applyCheckweigherSpec();
     }
@@ -811,69 +854,16 @@ async function ensureGroupsForDoc(){
 }
 
 // ---------- ค่าควบคุมที่จะใช้กับเอกสารนี้ (ตามสวิตช์หน้า ตั้งค่า: เครื่อง | ฐานข้อมูล) + แก้ที่หน้านี้ได้ ----------
-let specPrev = null, specSeq = 0, specTimer = null, specSeed = null;
-const SPEC_SRC_TH = { machine:'จากเครื่อง (โปรแกรมที่เดินอยู่ตอนนี้)', site:'ที่ปรับหน้างาน', cache:'สำเนาในเครื่อง (ต่อ WGTCHR ไม่ได้)', database:'ฐานข้อมูล WGTCHR', none:'—' };
 const dProductCode = ()=>{
   const raw = document.getElementById('dProduct').value.trim();
   const m = DOC_PRODUCTS_CACHE.find(p => p.label === raw || p.code === raw);
   return m ? m.code : raw.split(' — ')[0];
 };
-function renderSpecPreview(r){
-  const box = document.getElementById('dSpecBox'), txt = document.getElementById('dSpecText');
-  const sp = r.spec || {};
-  const has = sp.nwTarget != null || sp.nwUCL != null || sp.nwLCL != null;
-  const f = (v)=> v == null ? '–' : String(v);
-  box.style.display = '';
-  txt.innerHTML = (has
-      ? `<b>ค่าควบคุมที่จะใช้</b> <span class="hint">(${SPEC_SRC_TH[r.source] || r.source})</span><br>Target <b>${f(sp.nwTarget)}</b> g · LCL <b>${f(sp.nwLCL)}</b> – UCL <b>${f(sp.nwUCL)}</b>${sp.nwLWL != null || sp.nwUWL != null ? ` · LWL ${f(sp.nwLWL)} / UWL ${f(sp.nwUWL)}` : ''}`
-      : `<b>ไม่พบค่าควบคุมของรหัสนี้</b> <span class="hint">— เอกสารจะไม่มีค่าควบคุม (Dashboard ใช้ค่าตามเครื่อง) · กด "แก้ไขค่านี้" เพื่อกรอกเอง</span>`) +
-    (r.used === 'machine' ? `<br><span class="hint">โหมด "ใช้ค่าจากเครื่อง" — เปลี่ยนโหมดได้ที่หน้า ตั้งค่า</span>` : '') +
-    (r.notes || []).map(n => `<br><span style="color:var(--caution);">${n}</span>`).join('');
-  document.getElementById('dSpecEditBtn').style.display = r.used === 'machine' ? 'none' : '';
-  // ช่องแก้ไข: ค่าที่ใช้อยู่ตอนนี้ (ค่าที่ปรับไว้ก่อน ไม่งั้นค่าจากฐานข้อมูล) — ไม่เขียนทับสิ่งที่ผู้ใช้กำลังพิมพ์ในช่องที่เปิดแก้อยู่ (เฉพาะรหัสเดิม)
-  const editing = document.getElementById('dSpecEdit').style.display !== 'none' && specSeed === r.__code;
-  if(!editing){
-    document.querySelectorAll('#dSpecEdit input[data-sk]').forEach(el => { const v = (r.db || {})[el.dataset.sk]; const sv = (r.site || {})[el.dataset.sk]; el.value = sv != null ? sv : (v != null ? v : ''); });
-    specSeed = r.__code;
-  }
-  document.getElementById('dSpecClear').style.display = r.site ? '' : 'none';
-}
-async function refreshSpecPreview(){
-  const code = dProductCode();
-  const box = document.getElementById('dSpecBox');
-  if(!code || SCALE_ID == null){ box.style.display = 'none'; specPrev = null; return; }
-  const my = ++specSeq;
-  try{
-    const r = await api(`/api/specs/resolve?scaleId=${SCALE_ID}&productCode=${encodeURIComponent(code)}`);
-    if(my !== specSeq) return;
-    specPrev = { ...r, code };
-    r.__code = code;
-    renderSpecPreview(r);
-  }catch(err){ if(my === specSeq){ specPrev = null; box.style.display = 'none'; } }
-}
-document.getElementById('dProduct').addEventListener('input', () => { clearTimeout(specTimer); specTimer = setTimeout(() => void refreshSpecPreview(), 350); });
-document.getElementById('dProduct').addEventListener('change', () => { if(!specPrev || specPrev.code !== dProductCode()) void refreshSpecPreview(); });
-document.getElementById('dSpecEditBtn').addEventListener('click', () => { const e = document.getElementById('dSpecEdit'); e.style.display = e.style.display === 'none' ? '' : 'none'; });
-document.getElementById('dSpecSave').addEventListener('click', async () => {
-  if(!specPrev) return;
-  const fields = {};
-  document.querySelectorAll('#dSpecEdit input[data-sk]').forEach(el => {
-    if(el.value === '') return;
-    const k = el.dataset.sk, dbv = (specPrev.db || {})[k], hadSite = specPrev.site && specPrev.site[k] != null;
-    if(hadSite || dbv == null || Number(el.value) !== Number(dbv)) fields[k] = Number(el.value);
-  });
-  const err = document.getElementById('startDocErr');
-  if(!Object.keys(fields).length){ err.textContent = 'ยังไม่ได้แก้ค่าไหน'; return; }
-  try{
-    await api('/api/specs/product', { method:'PUT', body: JSON.stringify({ code: specPrev.code, fields, updatedBy: document.getElementById('dInspector').value.trim() }) });
-    err.textContent = ''; document.getElementById('dSpecEdit').style.display = 'none'; await refreshSpecPreview();
-  }catch(e){ err.textContent = e.message; }
-});
-document.getElementById('dSpecClear').addEventListener('click', async () => {
-  if(!specPrev) return;
-  try{ await api(`/api/specs/product?code=${encodeURIComponent(specPrev.code)}`, { method:'DELETE' }); document.getElementById('dSpecEdit').style.display = 'none'; await refreshSpecPreview(); }
-  catch(e){ document.getElementById('startDocErr').textContent = e.message; }
-});
+// ค่าควบคุม: แสดงก่อนกดเริ่ม — ฐานข้อมูลก่อน ไม่มีค่าให้เลือก ดึงจากเครื่อง / กรอกเอง (assets/start-spec.js)
+const startSpec = StartSpec.create({ box: document.getElementById('dSpecBox'), api, getScaleId: () => SCALE_ID, getUpdatedBy: () => document.getElementById('dInspector').value.trim() });
+let specTimer = null;
+document.getElementById('dProduct').addEventListener('input', () => { clearTimeout(specTimer); specTimer = setTimeout(() => void startSpec.refresh(dProductCode()), 350); });
+document.getElementById('dProduct').addEventListener('change', () => void startSpec.refresh(dProductCode()));
 
 /** ชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสาร ในช่วงเวลาที่เลือก — บอกก่อนกดเริ่ม และปุ่มลัดตั้งเวลาเริ่ม */
 let claimSeq = 0;
@@ -917,7 +907,7 @@ document.getElementById('btnStartDoc').addEventListener('click', async () => {
   document.getElementById('startDocErr').textContent = '';
   document.getElementById('dStart').value = toDatetimeLocal(new Date()).slice(0, 16);
   document.getElementById('dEnd').value = '';
-  document.getElementById('dSpecBox').style.display = 'none'; document.getElementById('dSpecEdit').style.display = 'none'; specPrev = null; specSeed = null;
+  startSpec.reset();
   void offerUnclaimedShortcut();
   document.getElementById('dInspector').value = '';
   document.getElementById('dRemark').value = '';
@@ -974,7 +964,9 @@ document.getElementById('btnStartDocConfirm').addEventListener('click', async ()
   if(endD && !startD){ errEl.textContent = 'ใส่เวลาเริ่มด้วย'; return; }
   if(endD && (isNaN(endD.getTime()) || endD <= startD)){ errEl.textContent = 'เวลาถึงต้องหลังเวลาเริ่ม'; return; }
   if(endD && endD.getTime() > Date.now() + 60e3){ errEl.textContent = 'เวลาถึงต้องไม่เกินเวลาปัจจุบัน'; return; }
-  const body = { scaleId: SCALE_ID, groupCode, productCode, inspectorName, remark };
+  const specCheck = startSpec.validate();
+  if(!specCheck.ok){ errEl.textContent = specCheck.error; return; }
+  const body = { scaleId: SCALE_ID, groupCode, productCode, inspectorName, remark, specChoice: specCheck.specChoice };
   if(startD && (startD.getTime() < Date.now() - 60e3 || endD)) body.startTime = toLocalIso(startD);       // ค่า "ตอนนี้" = ไม่ส่ง (เริ่มตอนกด)
   if(endD) body.endTime = toLocalIso(endD);
   let started = null;
@@ -1050,7 +1042,7 @@ let ALERT_SETTINGS = {
   cpMin:1.0, cpkMin:1.0, ppkMin:1.0, soundEnabled:true,
   oosCountMax:3, oosCountHours:1, oosPctMax:5, oosPctHours:1, meanDeviationMax:2,
 };
-// โซนเตือนก่อนถึงขอบสเปก: % ของระยะจาก Target ถึง LSL/USL (ตั้งที่หน้า "ตั้งค่า")
+// โซนเตือนก่อนถึงขอบสเปก: % ของระยะจาก Target ถึง LCL/UCL (ตั้งที่หน้า "ตั้งค่า")
 let ZONE = { yellowPct:60, redPct:85, yellowRun:5, redRun:3, yellowSound:false, redSound:true };
 let alertAudioCtx = null, alertOscInterval = null, alertMuted = false;
 
@@ -1178,7 +1170,7 @@ document.getElementById('btnMuteAlert').addEventListener('click', () => {
 });
 
 function updateAlertBadge(){
-  const vs = getVS();
+  const vs = getVSAll();       // แจ้งเตือนคิดจากทุกชิ้นเสมอ ไม่ขึ้นกับมุมมอง ปกติ/Reject
   const muteBtn = document.getElementById('btnMuteAlert');
   if(vs.n < 2){
     muteBtn.style.display = 'none';
@@ -1365,6 +1357,7 @@ function safeRender(fn, label){
 }
 
 function renderAll(latest){
+  safeRender(renderViewModeUI, 'renderViewModeUI');
   safeRender(renderKPIs, 'renderKPIs');
   safeRender(renderHistogram, 'renderHistogram');
   safeRender(renderIndividuals, 'renderIndividuals');
@@ -1404,7 +1397,7 @@ function normalCurveSvg(k){
   let d=''; for(let i=0;i<=120;i++){ const v=lo+(hi-lo)*i/120; d+=(i?'L':'M')+X(v).toFixed(1)+' '+(H-pad-pdf(v)*(H-2*pad-10)).toFixed(1)+' '; }
   const vl = (v,c,l,dash)=>`<line x1="${X(v)}" x2="${X(v)}" y1="8" y2="${H-pad}" stroke="${c}" stroke-width="1.6" ${dash?'stroke-dasharray="5 4"':''}/><text x="${X(v)}" y="${H-6}" text-anchor="middle" font-size="11" fill="${c}">${l} ${(+v).toFixed(1)}</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" class="kd-curve"><rect x="${X(SPEC.LSL)}" y="8" width="${Math.max(0, X(SPEC.USL)-X(SPEC.LSL))}" height="${H-pad-8}" fill="var(--ok-dim)"/>
-    <path d="${d}" fill="none" stroke="var(--ok)" stroke-width="2"/>${vl(SPEC.LSL,'var(--limit)','LSL')}${vl(SPEC.USL,'var(--limit)','USL')}${vl(SPEC.TARGET,'var(--target)','T',true)}
+    <path d="${d}" fill="none" stroke="var(--ok)" stroke-width="2"/>${vl(SPEC.LSL,'var(--limit)','LCL')}${vl(SPEC.USL,'var(--limit)',upperName())}${vl(SPEC.TARGET,'var(--target)','T',true)}
     <line x1="${X(k.mean)}" x2="${X(k.mean)}" y1="8" y2="${H-pad}" stroke="var(--ctrl)" stroke-width="1.4" stroke-dasharray="2 3"/></svg>`;
 }
 function critTable(v, minAlert){
@@ -1429,22 +1422,22 @@ function openKpiDetail(key){
   if(key==='cp'){
     title = `Cp = ${f(k.cp)} · ${capLevelText(k.cp)}`;
     body = `<p class="kd-lead">Cp บอกว่า "ความกว้างของการกระจาย" แคบกว่าช่วงสเปกแค่ไหน (ยังไม่ดูว่าค่าเฉลี่ยอยู่ตรงไหน)</p>
-      <div class="kd-formula">Cp = (USL − LSL) ÷ 6σ = (${f(SPEC.USL,1)} − ${f(SPEC.LSL,1)}) ÷ (6 × ${f(k.sd,3)}) = <b>${f(k.cp)}</b></div>
+      <div class="kd-formula">Cp = (${upperName()} − LCL) ÷ 6σ = (${f(SPEC.USL,1)} − ${f(SPEC.LSL,1)}) ÷ (6 × ${f(k.sd,3)}) = <b>${f(k.cp)}</b></div>
       ${normalCurveSvg(k)}${critTable(k.cp, ALERT_SETTINGS.cpMin)}
-      ${kdRows([['Mean',f(k.mean)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['ช่วงสเปก (USL − LSL)',f(tol)+' g'],['ความกว้างการกระจาย (6σ)',f(sigma6)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
+      ${kdRows([['Mean',f(k.mean)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],[`ช่วงสเปก (${upperName()} − LCL)`,f(tol)+' g'],['ความกว้างการกระจาย (6σ)',f(sigma6)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
       <p class="kd-tip">${k.cp>=1.33 ? 'การกระจายแคบพอ ถ้าค่าเฉลี่ยตรง Target จะผลิตได้ในสเปกสม่ำเสมอ' : `ต้องลดความแปรปรวน (σ) ให้เหลือไม่เกิน ${f(tol/8,3)} g จึงจะได้ Cp ≥ 1.33 — ตรวจเครื่องเติม หัวฉีด วัตถุดิบ และความเร็วไลน์`}</p>`;
   } else if(key==='cpk'){
     title = `Cpk = ${f(k.cpk)} · ${capLevelText(k.cpk)}`;
-    const near = cpu!=null && cpu<cpl ? 'USL (ด้านบน)' : 'LSL (ด้านล่าง)';
+    const near = cpu!=null && cpu<cpl ? `${upperName()} (ด้านบน)` : 'LCL (ด้านล่าง)';
     body = `<p class="kd-lead">Cpk คือความสามารถ "จริง" — นับทั้งความกว้างการกระจายและการเยื้องของค่าเฉลี่ย โดยใช้ฝั่งที่ใกล้ขอบสเปกที่สุด</p>
-      <div class="kd-formula">Cpk = min( (USL − x̄) ÷ 3σ , (x̄ − LSL) ÷ 3σ ) = min( ${f(cpu)} , ${f(cpl)} ) = <b>${f(k.cpk)}</b></div>
+      <div class="kd-formula">Cpk = min( (${upperName()} − x̄) ÷ 3σ , (x̄ − LCL) ÷ 3σ ) = min( ${f(cpu)} , ${f(cpl)} ) = <b>${f(k.cpk)}</b></div>
       ${normalCurveSvg(k)}${critTable(k.cpk, ALERT_SETTINGS.cpkMin)}
-      ${kdRows([['Mean (x̄)',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],['CPU (ฝั่ง USL)',f(cpu)],['CPL (ฝั่ง LSL)',f(cpl)],['ใกล้ขอบด้าน',near],['จำนวนค่า',fmtN(n)],...gRow])}
+      ${kdRows([['Mean (x̄)',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['Std Dev (σ)',f(k.sd,3)+' g'],[`CPU (ฝั่ง ${upperName()})`,f(cpu)],['CPL (ฝั่ง LCL)',f(cpl)],['ใกล้ขอบด้าน',near],['จำนวนค่า',fmtN(n)],...gRow])}
       <p class="kd-tip">${Math.abs(off) > tol*0.075 ? `ค่าเฉลี่ย${off>0?'สูง':'ต่ำ'}กว่า Target ${f(Math.abs(off))} g — ปรับน้ำหนักเติม${off>0?'ลง':'ขึ้น'}ประมาณ ${f(Math.abs(off),1)} g จะทำให้ Cpk ขึ้นไปใกล้ Cp (${f(k.cp)})` : 'ค่าเฉลี่ยอยู่ใกล้ Target แล้ว ถ้า Cpk ยังต่ำ ต้องลดความแปรปรวน (ดูการ์ด Cp)'}</p>`;
   } else if(key==='mean'){
     title = `Mean = ${f(k.mean)} g`;
     body = `<p class="kd-lead">ค่าเฉลี่ยน้ำหนักของทุกชิ้นในช่วงที่เลือก เทียบกับ Target</p>${normalCurveSvg(k)}
-      ${kdRows([['Mean',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['LSL / USL',`${f(SPEC.LSL,1)} / ${f(SPEC.USL,1)} g`],['Std Dev (σ)',f(k.sd,3)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
+      ${kdRows([['Mean',f(k.mean)+' g'],['Target',f(SPEC.TARGET,1)+' g'],['ห่างจาก Target',(off>=0?'+':'')+f(off)+' g'],['LCL / UCL / Max',`${f(SPEC.LSL,1)} / ${f(SPEC.UCL,1)} / ${SPEC.MAX != null ? f(SPEC.MAX,1) : '–'} g`],['Std Dev (σ)',f(k.sd,3)+' g'],['จำนวนค่า',fmtN(n)],...gRow,['ช่วงข้อมูล',k.label]])}
       <p class="kd-tip">${off>0 ? `ให้น้ำหนักเกินเฉลี่ย ${f(off)} g/ชิ้น — ประมาณ ${f(off*n/1000)} kg ในช่วงนี้ (ต้นทุนวัตถุดิบ)` : off<0 ? `ต่ำกว่า Target เฉลี่ย ${f(-off)} g/ชิ้น — เสี่ยงน้ำหนักขาด ควรปรับน้ำหนักเติมขึ้น` : 'ตรง Target พอดี'}</p>`;
   } else if(key==='sd'){
     title = `Std Dev = ${f(k.sd,3)} g`;
@@ -1453,12 +1446,12 @@ function openKpiDetail(key){
       <p class="kd-tip">${sigma6 <= tol*0.75 ? 'การกระจายแคบกว่าช่วงสเปกพอสมควร — ดี' : sigma6 <= tol ? 'การกระจายเกือบเต็มช่วงสเปก — ต้องตั้งค่าเฉลี่ยให้ตรง Target มาก ๆ' : 'การกระจายกว้างกว่าช่วงสเปก — จะมีชิ้นหลุดสเปกแน่นอน ต้องลดความแปรปรวน'}</p>`;
   } else if(key==='minmax'){
     title = `Min / Max = ${f(k.min,1)} / ${f(k.max,1)} g`;
-    body = kdRows([['ต่ำสุด',f(k.min,1)+' g'],['สูงสุด',f(k.max,1)+' g'],['ช่วงกว้าง',f(k.max-k.min,1)+' g'],['LSL / USL',`${f(SPEC.LSL,1)} / ${f(SPEC.USL,1)} g`],['จำนวนค่า',fmtN(n)]])+
+    body = kdRows([['ต่ำสุด',f(k.min,1)+' g'],['สูงสุด',f(k.max,1)+' g'],['ช่วงกว้าง',f(k.max-k.min,1)+' g'],['LCL / UCL / Max',`${f(SPEC.LSL,1)} / ${f(SPEC.UCL,1)} / ${SPEC.MAX != null ? f(SPEC.MAX,1) : '–'} g`],['จำนวนค่า',fmtN(n)]])+
       `<p class="kd-tip">${k.min<SPEC.LSL || k.max>SPEC.USL ? 'มีค่าที่อยู่นอกสเปก — ดูจำนวนในการ์ด "ผลการชั่ง"' : 'ทุกค่าอยู่ในสเปก'} · ค่าที่ห่างจากกลุ่มมาก (เช่น 150 g ขณะที่ปกติ 73 g) มักเป็นชิ้นซ้อนหรือวัตถุแปลกปลอม ไม่ใช่การเติมผิด${k.ghostN ? ` — ${fmtN(k.ghostN)} ชิ้นแบบนี้ (ต่ำกว่า ${k.ghost.lo} หรือเกิน ${k.ghost.hi} g) ไม่นับใน Mean / Std Dev / Cp / Cpk` : ''}</p>`;
   } else if(key==='yield'){
     const pcx=(v)=> n? (v/n*100).toFixed(2)+'%' : '-';
     title = `ผลการชั่ง ${fmtN(n)} ชิ้น`;
-    body = kdRows([['ผ่าน (อยู่ในสเปก)',`${fmtN(k.pass)} · ${pcx(k.pass)}`],['ไม่ผ่าน',`${fmtN(k.over+k.under)} · ${pcx(k.over+k.under)}`],['— เกิน USL',`${fmtN(k.over)} · ${pcx(k.over)}`],['— ต่ำกว่า LSL',`${fmtN(k.under)} · ${pcx(k.under)}`],['ผ่านแต่ใกล้ขอบสเปก (10%)',`${fmtN(k.warn)} · ${pcx(k.warn)}`],['สเปก',`${f(SPEC.LSL,1)} – ${f(SPEC.USL,1)} g`],['ช่วงข้อมูล',k.label]])+
+    body = kdRows([['ผ่าน (อยู่ในสเปก)',`${fmtN(k.pass)} · ${pcx(k.pass)}`],['ไม่ผ่าน',`${fmtN(k.over+k.under)} · ${pcx(k.over+k.under)}`],[`— เกิน ${upperName()}`,`${fmtN(k.over)} · ${pcx(k.over)}`],['— ต่ำกว่า LCL',`${fmtN(k.under)} · ${pcx(k.under)}`],['ผ่านแต่ใกล้ขอบสเปก (10%)',`${fmtN(k.warn)} · ${pcx(k.warn)}`],['สเปก',`${f(SPEC.LSL,1)} – ${f(SPEC.USL,1)} g${SPEC.MAX != null ? ` (UCL ${f(SPEC.UCL,1)} · เกิน UCL ไม่เกิน Max ยังผ่าน)` : ''}`],['ช่วงข้อมูล',k.label]])+
       `<p class="kd-tip">${k.under>0 ? `มีชิ้นน้ำหนักขาด ${fmtN(k.under)} ชิ้น — เสี่ยงต่อลูกค้าและกฎหมายฉลาก ควรคัดออก` : 'ไม่มีชิ้นน้ำหนักขาด'}${k.over>0 ? ' · ชิ้นน้ำหนักเกินเป็นต้นทุนวัตถุดิบ' : ''}</p>`;
   }
   document.getElementById('kpiDetailTitle').textContent = title;
@@ -1476,7 +1469,7 @@ function renderHistogram(targetSvg, forceW, forceH){
   const W=forceW||1400, H=forceH||420;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); // ต้องเซ็ตใหม่ทุกครั้ง เพราะ modal ใช้ W/H ที่คำนวณจากขนาดจอจริง ไม่ใช่ 1400x420 ตายตัว
   // ช่องคำนวณจากข้อมูลจริง (assets/hist-bins.js): ไม่ซ่อนค่าใด ๆ — ค่าที่อยู่ไกลจากกลุ่มหลักรวมเป็นแท่ง "ต่ำกว่า / สูงกว่า" ที่ขอบ
-  const opt = { lsl:SPEC.LSL, usl:SPEC.USL, target:SPEC.TARGET, zone:ZONE };
+  const opt = { lsl:SPEC.LSL, usl:SPEC.USL, ucl:SPEC.MAX != null ? SPEC.UCL : undefined, target:SPEC.TARGET, zone:ZONE };
   const h = window.computeHistogram(allVals, opt);
   const outside = h.below.count + h.above.count;
   const w = h.width ? (h.width >= 1 ? h.width.toFixed(0) : h.width >= 0.1 ? h.width.toFixed(1) : h.width.toFixed(2)) : '–';
@@ -1604,12 +1597,12 @@ function xlPrepare(){
   if(md.kind === 'time'){
     bucket = true;
     const win = ichWindow(md);
-    const local = buffer.filter(r=>{ const t = r.ts.getTime(); return t >= win.from && t <= win.to; });
+    const local = buffer.filter(r=>{ const t = r.ts.getTime(); return t >= win.from && t <= win.to && (!rejectOn() || isRejectValue(r.value)); });
     const firstLocal = buffer.length ? buffer[0].ts.getTime() : Infinity;
     const coveredFrom = ichNext(ichBucketStart(firstLocal, md), md);
     let buckets;
     if(useCustomRange && customBuffer) buckets = ichAggregate(view, md);
-    else if(firstLocal <= win.from) buckets = ichAggregate(local, md);
+    else if(firstLocal <= win.from || rejectOn()) buckets = ichAggregate(local, md);   // Reject: ข้อมูลเก่าจาก backend กรองตาม Target ไม่ได้ ใช้เฉพาะที่หน้านี้มี
     else {
       ichFetchRemote(md, win);
       const remote = (ichRemote.rows || []).filter(b => b.t < coveredFrom && b.t >= win.from);
@@ -1656,9 +1649,9 @@ function xlPrepare(){
   }
   const ze = zoneEdges();
   const lines = [
-    [usl, XL_C.RD, 'dash', `USL ${xlFmt(usl,2)}`, 3], [ze.rHi, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rHi,1)}`, 1], [ze.yHi, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yHi,1)}`, 1],
+    [usl, XL_C.RD, 'dash', `${upperName()} ${xlFmt(usl,2)}`, 3], ...(SPEC.MAX != null ? [[SPEC.UCL, XL_C.OR, 'dash', `UCL ${xlFmt(SPEC.UCL,2)}`, 3]] : []), [ze.rHi, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rHi,1)}`, 1], [ze.yHi, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yHi,1)}`, 1],
     [tgt, XL_C.GR, 'solid', `Target ${xlFmt(tgt,2)}`, 3],
-    [ze.yLo, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yLo,1)}`, 1], [ze.rLo, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rLo,1)}`, 1], [lsl, XL_C.RD, 'dash', `LSL ${xlFmt(lsl,2)}`, 3],
+    [ze.yLo, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yLo,1)}`, 1], [ze.rLo, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rLo,1)}`, 1], [lsl, XL_C.RD, 'dash', `LCL ${xlFmt(lsl,2)}`, 3],
   ];
 
   // ---- การกระจาย (ช่องลงตัวกับความละเอียดเครื่องชั่ง)
@@ -1880,7 +1873,7 @@ function xlDraw(now){
   const rx1 = W - lw - 6, rx0 = rx1 - rw, mx0 = compact ? 74 : Math.max(92, LAD.x0 + ladW + 50), mx1 = compact ? W - 8 : rx0 - 16;
   const RH = H >= 470 ? 24 : 20, tableH = RH*4;
   const devH = H >= 340 ? Math.max(56, Math.min(110, Math.round(H*0.19))) : 0;
-  const devLabels = [];                    // ป้าย USL/LSL ของกราฟส่วนต่าง — วาดนอกส่วนที่เลื่อนได้
+  const devLabels = [];                    // ป้าย UCL/LCL ของกราฟส่วนต่าง — วาดนอกส่วนที่เลื่อนได้
   const ribH = 16, mrH = compact ? 0 : (H >= 560 ? 58 : 46);          // แถบสถานะ + แถว MR เหนือกราฟเส้น
   const R = { y0: twoLine ? (compact ? 96 : 56) : 34 }; R.y1 = R.y0 + ribH;
   const M = { y0: R.y1 + 6 }; M.y1 = M.y0 + mrH;
@@ -2016,7 +2009,7 @@ function xlDraw(now){
       let y = h >= need ? (yTop + yBot)/2 - (lines.length - 1)*6 + 4 : yTop - 6 - (lines.length - 1)*12;
       for(const [t, col, sz, wt] of lines){ xlText(ctx, t, x + LAD.bw/2, y, col, fit(t, sz, wt), 'center', wt); y += 12; }
     };
-    // นอกสเปก: แท่งเดียวสูงเต็มแกน — ส่วนบน (เกิน USL) กับส่วนล่าง (ต่ำกว่า LSL) เป็นสีแดง ช่วงในสเปกเป็นกรอบว่าง
+    // นอกสเปก: แท่งเดียวสูงเต็มแกน — ส่วนบน (เกิน UCL) กับส่วนล่าง (ต่ำกว่า LCL) เป็นสีแดง ช่วงในสเปกเป็นกรอบว่าง
     // ตัวเลขรวมอยู่ตรงกลาง นับทุกชิ้นรวมที่หลุดไปไกลนอกกราฟ (ตรงกับ "ไม่ผ่าน" ในสถิติ)
     {
       const x = colX(0), yU = Y(d.usl), yL = Y(d.lsl), fail = L.over + L.under, cxm = x + LAD.bw/2;
@@ -2178,14 +2171,14 @@ function xlDraw(now){
     ctx.beginPath(); ctx.arc(h.x, h.y, 8 + pulse*8, 0, Math.PI*2); ctx.stroke(); ctx.globalAlpha = 1;
     if(!h.oo) xlText(ctx, h.o.v.toFixed(d.bucket ? 2 : d.wDec), h.x + 12, h.y - 8, XL_C.INK, 11.5, 'left', 600);
   }
-  // ---- ส่วนต่างจากเป้าหมาย (เขียว = เกิน Target, ส้ม = ขาด Target, แดง = นอกสเปก) + เส้น USL / LSL ในหน่วยส่วนต่าง
+  // ---- ส่วนต่างจากเป้าหมาย (เขียว = เกิน Target, ส้ม = ขาด Target, แดง = นอกสเปก) + เส้น UCL / LCL ในหน่วยส่วนต่าง
   if(devH){
     const z0 = (D.y0 + D.y1)/2, half = (D.y1 - D.y0)/2 - 13;
     const upLim = d.usl - d.tgt, dnLim = d.tgt - d.lsl, specHalf = Math.max(upLim, dnLim, 0.1);
     const visMax = Math.max(0, ...cols.map(c=>Math.abs(c.o.v - d.tgt)).filter(Number.isFinite));
     const maxDev = Math.max(specHalf*1.15, Math.min(visMax, specHalf*2.5), 0.3);
     const DY = (dv)=> z0 - Math.max(-1, Math.min(1, dv/maxDev))*half;
-    for(const [dv, lab] of [[upLim, 'USL'], [-dnLim, 'LSL']]){
+    for(const [dv, lab] of [[upLim, upperName()], [-dnLim, 'LCL']]){
       if(!(Math.abs(dv) <= maxDev)) continue;
       const y = DY(dv);
       ctx.strokeStyle = XL_C.RD; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
@@ -2385,7 +2378,7 @@ function xlDraw(now){
         ctx.fillStyle = XL_C.GR; ctx.fillRect(px, by, wp, 6);
         ctx.fillStyle = XL_C.RD; ctx.fillRect(px + wp, by, wo, 6);
         ctx.fillStyle = XL_C.OR; ctx.fillRect(px + wp + wo, by, wu, 6);
-        const sub = `เกิน USL ${fmtN(K.over)} · ต่ำกว่า LSL ${fmtN(K.under)} · ใกล้ขอบ ${fmtN(K.warn)}`;
+        const sub = `เกิน ${upperName()} ${fmtN(K.over)} · ต่ำกว่า LCL ${fmtN(K.under)} · ใกล้ขอบ ${fmtN(K.warn)}`;
         xlText(ctx, sub, px, by + 23, XL_C.MUTE, fit(sub, 10, 500, pw), 'left', 500);
         xl.hits.push({ kpi:'yield', x0:px - 2, x1:px + pw, y0:ky - 14, y1:by + 30 });
       }

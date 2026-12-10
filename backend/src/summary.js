@@ -130,7 +130,8 @@ const cache = new Map(); // `${scaleId}|${YYYY-MM-DD}` → rows ของวั�
 function rowsToSegments(rows) {
   return rows.map((r) => {
     const lsl = r.nw_lcl == null ? null : Number(r.nw_lcl);
-    const usl = r.nw_ucl == null ? null : Number(r.nw_ucl);
+    // เพดานที่ยังผ่าน = Max Net Weight ถ้ามี (และมากกว่า UCL) ไม่งั้น UCL
+    const usl = r.nw_ucl == null ? null : (r.nw_max != null && Number(r.nw_max) > Number(r.nw_ucl) ? Number(r.nw_max) : Number(r.nw_ucl));
     const target = r.nw_target == null ? null : Number(r.nw_target);
     return {
       day: startOfDay(r.day instanceof Date ? r.day : new Date(r.day)),

@@ -234,10 +234,11 @@ async function fetchBuckets(scaleId, from, to, unit, step, lsl, usl, tableName =
 
 /**
  * สรุปรายวันของ 1 เครื่อง แยกตามเอกสาร (session) — ใช้หน้า "สรุปผลรายไลน์"
- * แต่ละแถว = (เอกสาร, วัน): จำนวน, ค่าเฉลี่ย, SD, ต่ำสุด/สูงสุด, เกิน USL / ต่ำกว่า LSL ตามสเปกของเอกสารนั้นเอง
+ * แต่ละแถว = (เอกสาร, วัน): จำนวน, ค่าเฉลี่ย, SD, ต่ำสุด/สูงสุด, เกินเพดาน (Max Net Weight ถ้ามี ไม่งั้น UCL) / ต่ำกว่า LCL ตามสเปกของเอกสารนั้นเอง
  * ชิ้นที่ไม่มีเอกสาร (session_id = NULL) ไม่มีสเปก → over/under = 0 และ nw_* = NULL
  */
 async function fetchDaySegments(scaleId, from, to, tableName = null) {
+  await ensureSessionSpecColumns();
   const pool = await getPool();
   const dayExpr = 'DATEADD(day, DATEDIFF(day, 0, w.[time_stamp]), 0)';
   const result = await pool
@@ -247,15 +248,15 @@ async function fetchDaySegments(scaleId, from, to, tableName = null) {
     .input('to', sql.DateTime, to)
     .query(`
       SELECT w.[session_id], ${dayExpr} AS [day],
-             se.[product_code], se.[nw_lcl], se.[nw_target], se.[nw_ucl],
+             se.[product_code], se.[nw_lcl], se.[nw_target], se.[nw_ucl], se.[nw_max],
              COUNT(*) AS [n], AVG(w.[weight]) AS [mean], STDEV(w.[weight]) AS [sd],
              MIN(w.[weight]) AS [min_w], MAX(w.[weight]) AS [max_w],
-             SUM(CASE WHEN se.[nw_ucl] IS NOT NULL AND w.[weight] > se.[nw_ucl] THEN 1 ELSE 0 END) AS [over_n],
+             SUM(CASE WHEN se.[nw_ucl] IS NOT NULL AND w.[weight] > CASE WHEN se.[nw_max] > se.[nw_ucl] THEN se.[nw_max] ELSE se.[nw_ucl] END THEN 1 ELSE 0 END) AS [over_n],
              SUM(CASE WHEN se.[nw_lcl] IS NOT NULL AND w.[weight] < se.[nw_lcl] THEN 1 ELSE 0 END) AS [under_n]
       FROM (${weightSource(tableName)}) AS w
       LEFT JOIN [dbo].[Sessions] AS se ON se.[id] = w.[session_id]
       WHERE w.[scale_id] = @scaleId AND w.[time_stamp] >= @from AND w.[time_stamp] < @to
-      GROUP BY w.[session_id], ${dayExpr}, se.[product_code], se.[nw_lcl], se.[nw_target], se.[nw_ucl]
+      GROUP BY w.[session_id], ${dayExpr}, se.[product_code], se.[nw_lcl], se.[nw_target], se.[nw_ucl], se.[nw_max]
     `);
   return result.recordset;
 }
@@ -409,7 +410,30 @@ async function findRunningSessionByScale(scaleId) {
   return result.recordset[0] || null;
 }
 
-async function createSession({ scaleId, groupCode, productCode, spec, startTime, shift, reportDate, inspectorName, remark }) {
+/** เพดานน้ำหนักที่ยังผ่านของเอกสาร: Max Net Weight (ถ้ามีและมากกว่า UCL) ไม่งั้น UCL */
+function effectiveUpper(row) {
+  if (!row || row.nw_ucl == null) return null;
+  return row.nw_max != null && Number(row.nw_max) > Number(row.nw_ucl) ? Number(row.nw_max) : Number(row.nw_ucl);
+}
+
+// คอลัมน์ใหม่ของ Sessions (migrate_v10): nw_max = Max Net Weight, spec_source = ที่มาของค่าควบคุม (database|site|machine|manual)
+// สร้างให้เองถ้ายังไม่มี (ต้องมีสิทธิ์ ALTER TABLE) — ไม่งั้นรัน backend/sql/migrate_v10_nw_max.sql
+let sessionSpecColsReady = false;
+async function ensureSessionSpecColumns() {
+  if (sessionSpecColsReady) return;
+  const pool = await getPool();
+  try {
+    await pool.request().query(`
+      IF COL_LENGTH('dbo.Sessions', 'nw_max') IS NULL ALTER TABLE [dbo].[Sessions] ADD [nw_max] FLOAT NULL;
+      IF COL_LENGTH('dbo.Sessions', 'spec_source') IS NULL ALTER TABLE [dbo].[Sessions] ADD [spec_source] NVARCHAR(20) NULL;`);
+    sessionSpecColsReady = true;
+  } catch (err) {
+    throw new Error(`เพิ่มคอลัมน์ nw_max/spec_source ใน Sessions ไม่ได้ (${err.message}) — รัน backend/sql/migrate_v10_nw_max.sql ด้วยบัญชีที่มีสิทธิ์ ALTER TABLE`);
+  }
+}
+
+async function createSession({ scaleId, groupCode, productCode, spec, specSource, startTime, shift, reportDate, inspectorName, remark }) {
+  await ensureSessionSpecColumns();
   const pool = await getPool();
   const s = spec || {};
   const result = await pool
@@ -421,6 +445,7 @@ async function createSession({ scaleId, groupCode, productCode, spec, startTime,
     .input('fwUWL', sql.Float, s.fwUWL ?? null).input('fwLWL', sql.Float, s.fwLWL ?? null).input('fwLCL', sql.Float, s.fwLCL ?? null)
     .input('nwTarget', sql.Float, s.nwTarget ?? null).input('nwUCL', sql.Float, s.nwUCL ?? null)
     .input('nwUWL', sql.Float, s.nwUWL ?? null).input('nwLWL', sql.Float, s.nwLWL ?? null).input('nwLCL', sql.Float, s.nwLCL ?? null)
+    .input('nwMax', sql.Float, s.nwMax ?? null).input('specSource', sql.NVarChar(20), specSource ?? null)
     .input('package', sql.NVarChar(100), s.PackageSize ?? null)
     .input('packageName', sql.NVarChar(200), s.PackageName ?? null)
     .input('customer', sql.NVarChar(200), s.Customer ?? null)
@@ -435,14 +460,14 @@ async function createSession({ scaleId, groupCode, productCode, spec, startTime,
       `INSERT INTO [dbo].[Sessions]
          ([scale_id], [group_code], [product_code],
           [fw_target],[fw_ucl],[fw_uwl],[fw_lwl],[fw_lcl],
-          [nw_target],[nw_ucl],[nw_uwl],[nw_lwl],[nw_lcl],
+          [nw_target],[nw_ucl],[nw_uwl],[nw_lwl],[nw_lcl],[nw_max],[spec_source],
           [package],[package_name],[customer],[destination],[label_ink],
           [inspector_name],[remark],
           [start_time], [status], [shift], [report_date])
        VALUES
          (@scaleId, @groupCode, @productCode,
           @fwTarget,@fwUCL,@fwUWL,@fwLWL,@fwLCL,
-          @nwTarget,@nwUCL,@nwUWL,@nwLWL,@nwLCL,
+          @nwTarget,@nwUCL,@nwUWL,@nwLWL,@nwLCL,@nwMax,@specSource,
           @package,@packageName,@customer,@destination,@labelInk,
           @inspectorName,@remark,
           @startTime, 'running', @shift, @reportDate);
@@ -490,7 +515,7 @@ async function updateSessionTimes(id, { startTime, endTime, inspectorName, remar
       .input('from', sql.DateTime, newStart)
       .input('to', sql.DateTime, newEnd)
       .input('lcl', sql.Float, row.nw_lcl)
-      .input('ucl', sql.Float, row.nw_ucl)
+      .input('ucl', sql.Float, effectiveUpper(row))
       .query(`
         SELECT COUNT(*) AS n FROM (${weightSource(tableName)}) AS w
         WHERE [scale_id] = @scaleId AND [time_stamp] BETWEEN @from AND @to AND ([weight] < @lcl OR [weight] > @ucl)
@@ -562,7 +587,7 @@ async function closeSession(id, endTime, tableName = null) {
     `);
   const a = agg.recordset[0] || {};
 
-  // จำนวนที่หลุด spec (นอกช่วง LCL-UCL ของ NW ถ้ามี ไม่งั้นข้าม)
+  // จำนวนที่หลุด spec (ต่ำกว่า LCL หรือเกินเพดาน = Max Net Weight ถ้ามี ไม่งั้น UCL ของ NW · ไม่มี spec = ข้าม)
   const sess = await pool.request().input('id', sql.BigInt, id).query('SELECT * FROM [dbo].[Sessions] WHERE [id] = @id');
   const row = sess.recordset[0];
   let outOfSpec = null;
@@ -571,7 +596,7 @@ async function closeSession(id, endTime, tableName = null) {
       .request()
       .input('id', sql.BigInt, id)
       .input('lcl', sql.Float, row.nw_lcl)
-      .input('ucl', sql.Float, row.nw_ucl)
+      .input('ucl', sql.Float, effectiveUpper(row))
       .query(`SELECT COUNT(*) AS n FROM ${table} WHERE [session_id] = @id AND ([weight] < @lcl OR [weight] > @ucl)`);
     outOfSpec = oos.recordset[0].n;
   }
@@ -610,6 +635,7 @@ async function listSessions({
   sortBy = 'start_time', sortDir = 'desc', page = 1, pageSize = 50,
   scaleId, line, serialNo, groupCode, productCode, shift, status, from, to,
 } = {}) {
+  await ensureSessionSpecColumns();
   const pool = await getPool();
   const col = SESSION_SORTABLE.has(sortBy) ? sortBy : 'start_time';
   const dir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
@@ -639,7 +665,7 @@ async function listSessions({
       s.[id], s.[scale_id], sc.[name] AS scale_name, sc.[line], sc.[serial_no], sc.[ip], sc.[port],
       s.[group_code], s.[product_code],
       s.[fw_target],s.[fw_ucl],s.[fw_uwl],s.[fw_lwl],s.[fw_lcl],
-      s.[nw_target],s.[nw_ucl],s.[nw_uwl],s.[nw_lwl],s.[nw_lcl],
+      s.[nw_target],s.[nw_ucl],s.[nw_uwl],s.[nw_lwl],s.[nw_lcl],s.[nw_max],s.[spec_source],
       s.[package], s.[package_name], s.[customer], s.[destination], s.[label_ink],
       s.[inspector_name], s.[remark],
       s.[start_time], s.[end_time], s.[status], s.[shift], s.[report_date],

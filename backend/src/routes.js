@@ -258,6 +258,15 @@ router.get('/specs/resolve', async (req, res) => {
   }
 });
 
+// รายชื่อคอลัมน์ของ dbo.TunaCodes + คอลัมน์ที่ระบบเลือกเป็น Max Net Weight (ไว้ตรวจว่าชื่อตรงกับของจริงไหม)
+router.get('/specs/wc-columns', async (_req, res) => {
+  try {
+    res.json(await dbWc.describeColumns());
+  } catch (err) {
+    res.status(502).json({ error: `อ่านรายชื่อคอลัมน์จาก WGTCHR ไม่ได้: ${err.message}` });
+  }
+});
+
 // ข้อมูลของ Product เดียว: ค่าจากฐานข้อมูล + ค่าที่ปรับหน้างาน (หน้า ตั้งค่า ใช้แก้)
 router.get('/specs/product', async (req, res) => {
   const code = String(req.query.code || '').trim();
@@ -327,14 +336,14 @@ router.post('/specs/sync', async (req, res) => {
 
 // ================================================================= sessions
 router.post('/sessions/start', async (req, res) => {
-  const { scaleId, groupCode, productCode, inspectorName, remark, startTime, endTime } = req.body || {};
+  const { scaleId, groupCode, productCode, inspectorName, remark, startTime, endTime, specChoice } = req.body || {};
   if (!scaleId || !groupCode || !productCode) {
     return res.status(400).json({ error: 'ต้องมี scaleId, groupCode, productCode' });
   }
   if (endTime && !startTime) return res.status(400).json({ error: 'เอกสารย้อนหลังต้องระบุเวลาเริ่มด้วย' });
   try {
     // startTime ย้อนหลังได้ → ดึงชิ้นที่เก็บไว้แล้วแต่ยังไม่มีเอกสารเข้าเอกสารนี้ · endTime ด้วย = เอกสารย้อนหลังที่จบแล้ว
-    const session = await manager.startSession(Number(scaleId), groupCode, productCode, inspectorName, remark, { startTime, endTime });
+    const session = await manager.startSession(Number(scaleId), groupCode, productCode, inspectorName, remark, { startTime, endTime, specChoice });
     res.status(201).json({ session, claimed: session.claimed || 0 });
   } catch (err) {
     res.status(400).json({ error: err.message });

@@ -85,7 +85,7 @@ function renderMeta(s){
     <div class="row"><span>เริ่ม</span><b>${fmtDT(s.start_time)}</b></div>
     <div class="row"><span>หยุด</span><b>${fmtDT(s.end_time)}</b></div>
     <div class="row"><span>เครื่องชั่ง</span><b>${s.scale_name} (${s.ip}:${s.port})</b></div>
-    <div class="row"><span>Net Weight spec</span><b>T ${s.nw_target ?? '-'} / UCL ${s.nw_ucl ?? '-'} / LCL ${s.nw_lcl ?? '-'}</b></div>
+    <div class="row"><span>Net Weight spec</span><b>T ${s.nw_target ?? '-'} / LCL ${s.nw_lcl ?? '-'} / UCL ${s.nw_ucl ?? '-'} / Max ${s.nw_max ?? '-'}</b></div>
     <div class="row"><span>Fill Weight spec</span><b>T ${s.fw_target ?? '-'} / UCL ${s.fw_ucl ?? '-'} / LCL ${s.fw_lcl ?? '-'}</b></div>
   `;
 }

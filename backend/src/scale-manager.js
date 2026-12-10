@@ -154,16 +154,27 @@ class ScaleManager {
     }
     if (!endTime && reader.activeSessionId) throw new Error('เครื่องนี้มีเอกสารที่กำลังทำงานอยู่แล้ว กรุณากดหยุดก่อน');
 
-    // ค่าควบคุมของเอกสาร (snapshot ตอนกดเริ่ม): ตามสวิตช์ในหน้า ตั้งค่า — จากเครื่อง | จากฐานข้อมูล (ค่าที่ปรับหน้างานก่อน แล้ว WGTCHR)
+    // ค่าควบคุมของเอกสาร (snapshot ตอนกดเริ่ม): ฐานข้อมูลก่อน (ค่าที่ปรับหน้างาน แล้ว WGTCHR)
+    // ฐานข้อมูลไม่มีค่า → ใช้ที่พนักงานเลือก (opts.specChoice: ดึงจากเครื่อง | กรอกเอง) · สวิตช์ใน ตั้งค่า 'machine' ยังบังคับใช้ค่าจากเครื่องได้
     let spec = {};
     let specInfo = null;
+    let specSourceName = null;
+    const cw = typeof reader.snapshot === 'function' ? (reader.snapshot().cw || null) : null;
+    const machine = cw && cw.limits ? cw.limits : null;
     try {
-      const cw = typeof reader.snapshot === 'function' ? (reader.snapshot().cw || null) : null;
-      specInfo = await specSource.resolve({ productCode, machine: cw && cw.limits ? cw.limits : null });
+      specInfo = await specSource.resolve({ productCode, machine });
       spec = specInfo.spec || {};
+      specSourceName = specInfo.source;
       for (const n of specInfo.notes) logger.warn(`[spec] ${productCode}: ${n}`);
     } catch (err) {
       logger.warn(`หาค่าควบคุมไม่ได้ (จะเริ่มเอกสารต่อโดยไม่มี spec snapshot): ${err.message}`);
+    }
+    const choice = opts.specChoice && typeof opts.specChoice === 'object' ? opts.specChoice : null;
+    if (choice && !(specInfo && !specInfo.needs_choice)) {
+      // throw ออกไปเลย (ไม่ลดระดับเป็นไม่มี spec) — พนักงานเลือกแล้วต้องได้ค่าตามนั้นหรือเห็น error
+      const picked = await specSource.fromChoice({ productCode, choice, machine });
+      spec = picked.spec;
+      specSourceName = picked.source;
     }
 
     const { shift: sh, reportDate } = shift.classify(startTime);
@@ -173,6 +184,7 @@ class ScaleManager {
       groupCode,
       productCode,
       spec,
+      specSource: specSourceName,
       startTime,
       shift: sh,
       reportDate: shift.toIsoDate(reportDate),
@@ -199,7 +211,7 @@ class ScaleManager {
       }
     }
     const session = await db.getSession(sessionId);
-    return Object.assign(session, { claimed, spec_source: specInfo ? specInfo.source : null, spec_notes: specInfo ? specInfo.notes : [] });
+    return Object.assign(session, { claimed, spec_source: specSourceName, spec_notes: specInfo ? specInfo.notes : [] });
   }
 
   /** กด "หยุด" — ปิดเอกสาร คำนวณสรุปผล */

@@ -105,6 +105,7 @@
 </head>
 <body data-page="monitor">
 <script src="assets/app-header.js"></script>
+<script src="assets/start-spec.js"></script>
 
 <main class="page">
   <div class="page-head">
@@ -188,6 +189,7 @@
     <label for="fProduct">Product Code</label>
     <input id="fProduct" list="fProductList" placeholder="เลือก Group ก่อน" disabled autocomplete="off">
     <datalist id="fProductList"></datalist>
+    <div id="fSpecBox" style="display:none;"></div>
     <label for="fInspector">ชื่อผู้ตรวจสอบ (QC Inspector)</label>
     <input id="fInspector" placeholder="ชื่อ-นามสกุล">
     <label for="fRemark">หมายเหตุ (Remark)</label>
@@ -560,8 +562,23 @@ async function ensureGroups(){
   return groupsCache;
 }
 
+let startSpec = null;   // ส่วนแสดง/เลือกค่าควบคุม (assets/start-spec.js)
+function getStartSpec(){
+  if(!startSpec) startSpec = StartSpec.create({ box: $('fSpecBox'), api, getScaleId: () => startingScaleId, getUpdatedBy: () => $('fInspector').value.trim() });
+  return startSpec;
+}
+function startProductCode(){
+  const raw = $('fProduct').value.trim();
+  const m = PRODUCTS_CACHE.find(p => p.label === raw || p.code === raw);
+  return m ? m.code : '';
+}
+let startSpecTimer = null;
+$('fProduct').addEventListener('input', () => { clearTimeout(startSpecTimer); startSpecTimer = setTimeout(() => void getStartSpec().refresh(startProductCode()), 250); });
+$('fProduct').addEventListener('change', () => void getStartSpec().refresh(startProductCode()));
+
 async function openStartModal(scaleId){
   startingScaleId = scaleId;
+  getStartSpec().reset();
   const scale = scales.find(s => s.scale_id === scaleId);
   $('startModalScaleName').textContent = scale ? `${scaleTitle(scale)} · ${scale.ip}:${scale.port}` : '';
   $('startModalErr').textContent = '';
@@ -589,6 +606,7 @@ let PRODUCTS_CACHE = []; // {code, label} ของ group ที่กำลั�
 $('fGroup').addEventListener('input', async () => {
   const group = $('fGroup').value;
   $('fProduct').value = '';
+  getStartSpec().refresh('');
   $('fProduct').disabled = true;
   $('fProduct').placeholder = 'กำลังโหลด…';
   if(!(await ensureGroups()).includes(group)) { $('fProduct').placeholder = 'เลือก Group ก่อน'; return; }
@@ -623,10 +641,15 @@ $('btnStartConfirm').addEventListener('click', async () => {
     $('startModalErr').textContent = 'กรุณาใส่ชื่อผู้ตรวจสอบ';
     return;
   }
+  const specCheck = getStartSpec().validate();
+  if(!specCheck.ok){
+    $('startModalErr').textContent = specCheck.error;
+    return;
+  }
   const btn = $('btnStartConfirm');
   btn.disabled = true;
   try{
-    await api('/api/sessions/start', { method:'POST', body: JSON.stringify({ scaleId: startingScaleId, groupCode, productCode, inspectorName, remark }) });
+    await api('/api/sessions/start', { method:'POST', body: JSON.stringify({ scaleId: startingScaleId, groupCode, productCode, inspectorName, remark, specChoice: specCheck.specChoice }) });
     $('startModal').classList.remove('open');
     await loadScales();
   }catch(err){
