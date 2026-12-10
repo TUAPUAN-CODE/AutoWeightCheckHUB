@@ -250,7 +250,7 @@
           <div class="vm-switch" id="viewModeSwitch" role="group" aria-label="มุมมองข้อมูล">
             <span style="color:var(--text-faint); margin-right:2px;">แสดง</span>
             <button type="button" class="vm-btn active" data-vm="normal" title="แสดงน้ำหนักทุกชิ้นตามปกติ">ปกติ (ทั้งหมด)</button>
-            <button type="button" class="vm-btn" data-vm="reject" title="แสดงเฉพาะน้ำหนักสุทธิที่เกิน Target (มากกว่า Target) — กราฟ, Histogram, KPI คิดจากชิ้นเหล่านี้เท่านั้น · การแจ้งเตือนเสียงยังคิดจากทุกชิ้น">Reject (เกิน Target)</button>
+            <button type="button" class="vm-btn" data-vm="reject" title="ตัดชิ้นที่นอกสเปก (ต่ำกว่า LCL หรือเกินเพดาน UCL/Max) ออก — กราฟ, Histogram, KPI คิดจากชิ้นที่อยู่ในสเปกเท่านั้น · การแจ้งเตือนเสียงยังคิดจากทุกชิ้น">ไม่รวม Reject (นอกสเปก)</button>
             <span class="vm-note" id="viewModeNote"></span>
           </div>
         </div>
@@ -429,27 +429,27 @@ function getVSAll(){
 }
 
 // ---------- มุมมอง: ปกติ | Reject ----------
-// Reject = แสดงเฉพาะน้ำหนักสุทธิที่ "เลย Target" (มากกว่า Target) — กราฟ / Histogram / KPI คิดจากชิ้นเหล่านี้
+// ไม่รวม Reject = ตัดชิ้นที่นอกสเปก (ต่ำกว่า LCL หรือเกิน USL = Max ถ้ามี ไม่งั้น UCL) ออก — กราฟ / Histogram / KPI คิดจากชิ้นที่อยู่ในสเปกเท่านั้น
 // ปกติ = ทุกชิ้น · การแจ้งเตือน (เสียง/ป้าย Cp-Cpk) คิดจากทุกชิ้นเสมอ (ใช้ getVSAll) ไม่ขึ้นกับมุมมองนี้
-// เปลี่ยนเงื่อนไข Reject ได้ที่ isRejectValue() จุดเดียว
+// เปลี่ยนเงื่อนไข Reject ได้ที่ isRejectValue() จุดเดียว (ตรงกับโซน OUT ของ zoneOf)
 let VIEW_MODE = (()=>{ try{ return localStorage.getItem('dash_view_mode') === 'reject' ? 'reject' : 'normal'; }catch(e){ return 'normal'; } })();
 const rejectOn = ()=> VIEW_MODE === 'reject';
-const isRejectValue = (v)=> v > SPEC.TARGET;
+const isRejectValue = (v)=> v > SPEC.USL || v < SPEC.LSL;
 let _rjCache = { key:null, vs:null };
 function getVS(){
   const vs = getVSAll();
   if(!rejectOn()) return vs;
-  const key = `${vs.id}|${vs.ver}|${vs.n}|${SPEC.TARGET}`;
+  const key = `${vs.id}|${vs.ver}|${vs.n}|${SPEC.LSL}|${SPEC.USL}`;
   if(_rjCache.key === key) return _rjCache.vs;
   const o = new VS();
-  for(const [v, c] of vs.m) if(isRejectValue(v)){ o.m.set(v, c); o.n += c; }
+  for(const [v, c] of vs.m) if(!isRejectValue(v)){ o.m.set(v, c); o.n += c; }
   o.ver = 1;
   _rjCache = { key, vs:o };
   return o;
 }
 function getView(){
   const rows = getViewAll();
-  return rejectOn() ? rows.filter(r => isRejectValue(r.value)) : rows;
+  return rejectOn() ? rows.filter(r => !isRejectValue(r.value)) : rows;
 }
 function renderViewModeUI(){
   document.querySelectorAll('#viewModeSwitch .vm-btn').forEach(b => {
@@ -460,7 +460,7 @@ function renderViewModeUI(){
   if(!note) return;
   if(!rejectOn()){ note.textContent = ''; return; }
   const all = getVSAll(), n = getVS().n;
-  note.textContent = `เฉพาะที่เกิน Target ${SPEC.TARGET} g · ${n.toLocaleString('en-US')} จาก ${all.n.toLocaleString('en-US')} ชิ้น`;
+  note.textContent = `ไม่รวมชิ้นนอกสเปก (< ${SPEC.LSL} หรือ > ${SPEC.USL} g) · ${n.toLocaleString('en-US')} จาก ${all.n.toLocaleString('en-US')} ชิ้น`;
 }
 document.querySelectorAll('#viewModeSwitch .vm-btn').forEach(b => b.addEventListener('click', () => {
   VIEW_MODE = b.dataset.vm === 'reject' ? 'reject' : 'normal';
@@ -1597,12 +1597,12 @@ function xlPrepare(){
   if(md.kind === 'time'){
     bucket = true;
     const win = ichWindow(md);
-    const local = buffer.filter(r=>{ const t = r.ts.getTime(); return t >= win.from && t <= win.to && (!rejectOn() || isRejectValue(r.value)); });
+    const local = buffer.filter(r=>{ const t = r.ts.getTime(); return t >= win.from && t <= win.to && (!rejectOn() || !isRejectValue(r.value)); });
     const firstLocal = buffer.length ? buffer[0].ts.getTime() : Infinity;
     const coveredFrom = ichNext(ichBucketStart(firstLocal, md), md);
     let buckets;
     if(useCustomRange && customBuffer) buckets = ichAggregate(view, md);
-    else if(firstLocal <= win.from || rejectOn()) buckets = ichAggregate(local, md);   // Reject: ข้อมูลเก่าจาก backend กรองตาม Target ไม่ได้ ใช้เฉพาะที่หน้านี้มี
+    else if(firstLocal <= win.from || rejectOn()) buckets = ichAggregate(local, md);   // Reject: ข้อมูลเก่าจาก backend กรองตามสเปกไม่ได้ ใช้เฉพาะที่หน้านี้มี
     else {
       ichFetchRemote(md, win);
       const remote = (ichRemote.rows || []).filter(b => b.t < coveredFrom && b.t >= win.from);

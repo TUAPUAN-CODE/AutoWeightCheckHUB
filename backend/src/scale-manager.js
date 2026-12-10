@@ -186,6 +186,13 @@ class ScaleManager {
       throw new Error('ที่มาของค่าควบคุมไม่ถูกต้อง (ต้องเป็น database, machine หรือ manual)');
     }
 
+    // ต้องมีค่าควบคุมน้ำหนักสุทธิ (LCL, Target, UCL) ก่อนเริ่มเอกสารเสมอ ไม่ว่าที่มาจะเป็น ระบบ / เครื่องชั่ง / คีย์เอง
+    // (หน้าเว็บตรวจแล้ว แต่ตรวจซ้ำที่นี่ กัน tab เก่า / เรียก API ตรง / หาค่าจากฐานข้อมูลไม่ได้)
+    if (!specSource.hasNwSpec(spec)) {
+      logger.warn(`session start rejected: scale=${scaleId} product=${productCode} source=${specSourceName || 'none'} — ไม่มีค่าควบคุม (LCL/Target/UCL) ไม่ครบ`);
+      throw new Error('ยังไม่มีค่าควบคุม (LCL, Target, UCL) ของสินค้านี้ — กรุณาเลือกที่มาของค่าควบคุม (ระบบ / เครื่องชั่ง / คีย์เอง) ให้ครบก่อนเริ่มเอกสาร');
+    }
+
     const { shift: sh, reportDate } = shift.classify(startTime);
 
     const sessionId = await db.createSession({
@@ -219,6 +226,7 @@ class ScaleManager {
         }, 4000).unref();
       }
     }
+    logger.info(`session start: id=${sessionId} scale=${scaleId} product=${productCode} source=${specSourceName || 'default'} LCL=${spec.nwLCL} Target=${spec.nwTarget} UCL=${spec.nwUCL} Max=${spec.nwMax ?? '-'} inspector=${inspectorName || '-'}`);
     const session = await db.getSession(sessionId);
     return Object.assign(session, { claimed, spec_source: specSourceName, spec_notes: specInfo ? specInfo.notes : [] });
   }
