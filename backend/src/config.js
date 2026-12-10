@@ -116,6 +116,8 @@ module.exports = {
     password: process.env.DB_PASSWORD_WC || '',
     tls: sqlTls('_WC'),
     enabled: Boolean(process.env.DB_SERVER_WC && process.env.DB_DATABASE_WC),
+    // ชื่อคอลัมน์ Max Net Weight ใน dbo.TunaCodes — เว้นว่าง = ให้ระบบหาเองจากชื่อที่ใกล้เคียง (ดู db-wc.js) · ใส่ - = ไม่ใช้
+    maxNwColumn: (process.env.DB_MAXNW_COLUMN_WC || '').trim(),
   },
 
   // จำนวนแถวที่เก็บไว้ใน memory (ใช้เป็น fallback ตอน DB ล่ม)

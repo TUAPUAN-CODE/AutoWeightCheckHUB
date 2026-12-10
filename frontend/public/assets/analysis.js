@@ -1058,13 +1058,13 @@
     const sc = st.scales.find((s) => s.scale_id === st.scaleId);
     let doc = null; let docSrc = '';
     if (st.session && st.session.nw_target != null) {
-      doc = { lsl: st.session.nw_lcl, target: st.session.nw_target, usl: st.session.nw_ucl };
+      doc = { lsl: st.session.nw_lcl, target: st.session.nw_target, usl: (st.session.nw_max != null && +st.session.nw_max > +st.session.nw_ucl ? st.session.nw_max : st.session.nw_ucl) };
       docSrc = `จากเอกสาร #${st.session.id} (${st.session.product_code || ''})`;
     } else {
       try {
         const run = await api(`/api/sessions?scaleId=${st.scaleId}&status=running&pageSize=1`);
         const s = run.rows && run.rows[0];
-        if (s && s.nw_target != null) { doc = { lsl: s.nw_lcl, target: s.nw_target, usl: s.nw_ucl }; docSrc = `จากเอกสารที่กำลังทำ #${s.id} (${s.product_code})`; }
+        if (s && s.nw_target != null) { doc = { lsl: s.nw_lcl, target: s.nw_target, usl: (s.nw_max != null && +s.nw_max > +s.nw_ucl ? s.nw_max : s.nw_ucl) }; docSrc = `จากเอกสารที่กำลังทำ #${s.id} (${s.product_code})`; }
       } catch (e) { console.error('resolveSpec running session:', e); }
     }
     const L = sc && sc.cw && sc.cw.limits;

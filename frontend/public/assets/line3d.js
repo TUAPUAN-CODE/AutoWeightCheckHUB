@@ -803,7 +803,7 @@ async function loadSpec() {
   let doc = null;
   try {
     const s = ((await api(`/api/sessions?scaleId=${SCALE_ID}&status=running&pageSize=1`)).rows || [])[0];
-    if (s && s.nw_target != null) doc = { TARGET: +s.nw_target, LSL: +(s.nw_lcl ?? s.nw_target), USL: +(s.nw_ucl ?? s.nw_target) };
+    if (s && s.nw_target != null) doc = { TARGET: +s.nw_target, LSL: +(s.nw_lcl ?? s.nw_target), USL: +((s.nw_max != null && +s.nw_max > +s.nw_ucl ? s.nw_max : s.nw_ucl) ?? s.nw_target) };
   } catch (err) { console.error('loadSpec:', err); }
   let pref = 'doc'; try { pref = localStorage.getItem(`spec_src_${SCALE_ID}`) === 'machine' ? 'machine' : 'doc'; } catch (e) { /* ignore */ }
   const half = mach ? Math.max(0.5, (mach.USL - mach.LSL) / 2) : 0;

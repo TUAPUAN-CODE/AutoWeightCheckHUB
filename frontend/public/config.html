@@ -73,15 +73,17 @@
 <div class="panel" id="specPanel" style="grid-column:1/-1;">
   <h2>ค่าควบคุม (Spec) ที่ใช้ตอนกดเริ่มเอกสาร</h2>
   <div class="desc">
-    เลือกว่าเอกสารใหม่จะใช้ค่าควบคุม (Target / UCL / LCL …) จากที่ไหน — ค่าถูกบันทึกลงเอกสารตอนกด "เริ่ม" แล้วใช้กับกราฟ, % ผ่าน,
-    การแจ้งเตือน และใบ PDF ของเอกสารนั้น · ไม่มีเอกสาร = Dashboard ใช้ค่าตามโปรแกรมบนเครื่อง checkweigher
+    ค่าควบคุม (LCL / UCL / Target / Max Net Weight) ถูกบันทึกลงเอกสารตอนกด "เริ่ม" แล้วใช้กับกราฟ, % ผ่าน,
+    การแจ้งเตือน และใบ PDF ของเอกสารนั้น · ไม่มีเอกสาร = Dashboard ใช้ค่าตามโปรแกรมบนเครื่อง checkweigher<br>
+    <b>ลำดับปกติ (ตัวเลือก 2):</b> หน้าต่างเริ่มเอกสารแสดงค่าจากฐานข้อมูลให้ดูก่อนกดเริ่ม · ถ้าฐานข้อมูลไม่มีค่าของรหัสนั้น
+    พนักงานเลือกเองว่าจะ "ดึงจากเครื่อง" หรือ "กรอกเอง" · ค่าที่เกิน UCL แต่ไม่เกิน Max Net Weight ยังนับว่าอยู่ใน Spec
   </div>
   <label class="spec-opt"><input type="radio" name="specSource" value="machine">
-    <span><b>1. ใช้ค่าที่กำหนดจากเครื่อง</b>
+    <span><b>1. บังคับใช้ค่าที่กำหนดจากเครื่องเสมอ</b>
       <small>Target และช่วงผ่าน (Lo–Hi) ของโปรแกรมที่เครื่อง checkweigher เดินอยู่ ณ ตอนกดเริ่ม · เครื่องที่ไม่มีค่าให้อ่าน (เช่น Spout) ใช้ค่าจากฐานข้อมูลแทน</small></span></label>
   <label class="spec-opt"><input type="radio" name="specSource" value="database">
-    <span><b>2. ใช้ค่าที่ดึงจากฐานข้อมูล</b>
-      <small>ใช้ค่าที่ปรับที่หน้าเว็บก่อน (ข้อ 2.1) · ถ้าไม่ได้ปรับ ใช้ค่าจากฐานข้อมูล ITC.SCC.IVDB.WGTCHR เหมือนเดิม ·
+    <span><b>2. ใช้ค่าจากฐานข้อมูลก่อน (แนะนำ)</b>
+      <small>ใช้ค่าที่ปรับที่หน้าเว็บก่อน (ข้อ 2.1) · ถ้าไม่ได้ปรับ ใช้ค่าจากฐานข้อมูล ITC.SCC.IVDB.WGTCHR · ถ้าไม่มี ให้พนักงานเลือกดึงจากเครื่อง/กรอกเอง ·
         เก็บสำเนารหัสสินค้า + ค่าควบคุมไว้ในเครื่อง ต่อ WGTCHR ไม่ได้ก็ยังเริ่มเอกสารต่อได้</small></span></label>
   <div class="save-row" style="margin-top:6px;">
     <button class="btn primary" id="btnSaveSpecSource" type="button">บันทึก</button>
@@ -398,7 +400,7 @@ const SPEC_ROWS = [
   ['FW (น้ำหนักบรรจุ)', null],
   ['Target', 'fwTarget'], ['UCL', 'fwUCL'], ['UWL', 'fwUWL'], ['LWL', 'fwLWL'], ['LCL', 'fwLCL'],
   ['NW (น้ำหนักสุทธิ) — ค่าที่ Dashboard / ใบ PDF ใช้', null],
-  ['Target', 'nwTarget'], ['UCL', 'nwUCL'], ['UWL', 'nwUWL'], ['LWL', 'nwLWL'], ['LCL', 'nwLCL'],
+  ['Target', 'nwTarget'], ['UCL', 'nwUCL'], ['UWL', 'nwUWL'], ['LWL', 'nwLWL'], ['LCL', 'nwLCL'], ['Max Net Weight', 'nwMax'],
 ];
 let specCur = null;
 const fmtTime = (iso) => iso ? iso.replace('T', ' ').slice(0, 16) : '-';

@@ -299,3 +299,18 @@ node backend/scripts/register-checkweighers.js --apply
   หน้าต่างแสงธรรมชาติ (โหมดมืด = กลางคืน), ประตูม้วน, ป้าย GMP/ระวังเครื่องจักร/ทางออก, ป้ายชื่อไลน์แขวน (ตามเครื่องที่เลือก),
   พื้นคอนกรีตขัดเงา + รอยต่อ, พื้นอีพ็อกซีเขียวใต้ไลน์ (คุณภาพสูง = สะท้อนเงาเครื่องจักร)
 - คุณภาพภาพ (แผงขวา): อัตโนมัติ = เริ่มระดับกลาง แล้วลด/เพิ่มเองตาม fps (PC ไม่มีการ์ดจอจะลดเหลือต่ำสุด) — เลือกเองได้ จำต่อเครื่อง
+
+## อัปเดต v5 — Max Net Weight, LCL/UCL, เลือกที่มาของค่าควบคุมก่อนเริ่มเอกสาร, มุมมอง Reject
+
+- **ค่าควบคุมน้ำหนักสุทธิ = LCL / UCL / Target / Max Net Weight** — น้ำหนักที่เกิน UCL แต่ไม่เกิน Max Net Weight **ยังนับว่าอยู่ใน Spec**
+  (เพดานผ่านจริง = Max ถ้ามี ไม่งั้น UCL) ใช้ทั้งกราฟ/โซนสี/Cp-Cpk บน Dashboard, จำนวนหลุด Spec ตอนปิดเอกสาร, หน้าสรุปผล, histogram
+- **หน้าต่างเริ่มเอกสาร (Monitor และ Dashboard)** แสดง LCL / Target / UCL / Max Net Weight ก่อนกดเริ่ม
+  1. ใช้ค่าจากฐานข้อมูลก่อน (ค่าที่ปรับหน้างาน → WGTCHR `TunaCodes`)
+  2. ถ้าฐานข้อมูลไม่มีค่า (Target/LCL/UCL ไม่ครบ) พนักงานต้องเลือก **ดึงจากเครื่องชั่ง** (ค่าโปรแกรมบน checkweigher; เครื่องที่ไม่มีค่าให้อ่านจะเลือกไม่ได้) หรือ **กรอกเอง** (LCL, UCL, Target, Max — Max ไม่บังคับ) จึงจะกดเริ่มได้
+  - ส่งไปกับ `POST /api/sessions/start` เป็น `specChoice: { source: 'machine' }` หรือ `{ source: 'manual', values: { nwLCL, nwUCL, nwTarget, nwMax } }`
+  - ที่มาของค่าเก็บใน `Sessions.spec_source` (`database` | `site` | `cache` | `machine` | `manual`)
+- **คอลัมน์ Max Net Weight ใน `TunaCodes`**: ระบบหาชื่อคอลัมน์ที่ใกล้เคียงเอง (`MaxNW`, `MaxNetWeight`, `NWMax`, …) — ตรวจว่าเจอตัวไหนที่ `GET /api/specs/wc-columns`
+  ถ้าชื่อไม่ตรง ตั้ง `DB_MAXNW_COLUMN_WC=<ชื่อคอลัมน์>` ใน `.env` (ใส่ `-` = ไม่ใช้) · ไม่มีใน DB ก็ปรับรายสินค้าที่หน้า ตั้งค่า ได้
+- **Dashboard**: ป้าย LSL/USL เปลี่ยนเป็น LCL/UCL, เพิ่มเส้น Max NW · ปุ่ม **แสดง: ปกติ (ทั้งหมด) | Reject (เกิน Target)** — Reject แสดงเฉพาะน้ำหนักที่มากกว่า Target
+  (กราฟ/Histogram/KPI คิดจากชิ้นเหล่านี้ · เสียงแจ้งเตือน Cp/Cpk ยังคิดจากทุกชิ้น · เปลี่ยนเงื่อนไขที่ `isRejectValue()` ใน `dashboard.html`)
+- **Migration**: `backend/sql/migrate_v10_nw_max.sql` (เพิ่ม `Sessions.nw_max`, `Sessions.spec_source`) — ไม่รันเองก็ได้ backend จะเพิ่มคอลัมน์ให้ตอนใช้งานครั้งแรกถ้ามีสิทธิ์ `ALTER TABLE`

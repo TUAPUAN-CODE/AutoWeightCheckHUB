@@ -191,9 +191,13 @@
       s += `<line x1="${x}" x2="${x}" y1="${padT - 6}" y2="${padT + plotH}" stroke="${c}" stroke-width="2.2" ${dash ? 'stroke-dasharray="6 4"' : ''}/>`;
       s += `<text x="${x}" y="${padT - 12}" font-size="${fs}" font-weight="700" fill="${c}" text-anchor="middle">${l} ${v}</text>`;
     };
-    vline(lsl, 'var(--limit, #D23A31)', 'LSL'); vline(usl, 'var(--limit, #D23A31)', 'USL'); vline(target, 'var(--target, #F57C1F)', 'Target', true);
+    // ucl (ถ้าส่งมา และน้อยกว่า usl) = มี Max Net Weight: usl คือ Max (เพดานที่ยังผ่าน) ส่วน ucl วาดเป็นเส้นเตือนแยก
+    const hasMax = Number.isFinite(o.ucl) && Number.isFinite(usl) && o.ucl < usl;
+    vline(lsl, 'var(--limit, #D23A31)', 'LCL'); vline(usl, 'var(--limit, #D23A31)', hasMax ? 'Max' : 'UCL');
+    if (hasMax) vline(o.ucl, '#E3A008', 'UCL', true);
+    vline(target, 'var(--target, #F57C1F)', 'Target', true);
     if (Number.isFinite(lsl) && !h.specInRange) {
-      s += `<text x="${W - padR}" y="${padT - 12}" font-size="${fs}" font-weight="700" fill="var(--limit, #D23A31)" text-anchor="end">สเปก LSL ${lsl} – USL ${usl} g อยู่ห่างจากข้อมูล →</text>`;
+      s += `<text x="${W - padR}" y="${padT - 12}" font-size="${fs}" font-weight="700" fill="var(--limit, #D23A31)" text-anchor="end">สเปก LCL ${lsl} – ${hasMax ? 'Max' : 'UCL'} ${usl} g อยู่ห่างจากข้อมูล →</text>`;
     }
     // แกน X
     s += `<line x1="${padL}" x2="${W - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="var(--line, #E4E9F1)" stroke-width="1.5"/>`;
