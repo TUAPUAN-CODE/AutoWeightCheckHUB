@@ -311,7 +311,7 @@ node backend/scripts/register-checkweighers.js --apply
   - ที่มาของค่าเก็บใน `Sessions.spec_source` (`database` | `site` | `cache` | `machine` | `manual`)
 - **คอลัมน์ Max Net Weight ใน `TunaCodes`**: ระบบหาชื่อคอลัมน์ที่ใกล้เคียงเอง (`MaxNW`, `MaxNetWeight`, `NWMax`, …) — ตรวจว่าเจอตัวไหนที่ `GET /api/specs/wc-columns`
   ถ้าชื่อไม่ตรง ตั้ง `DB_MAXNW_COLUMN_WC=<ชื่อคอลัมน์>` ใน `.env` (ใส่ `-` = ไม่ใช้) · ไม่มีใน DB ก็ปรับรายสินค้าที่หน้า ตั้งค่า ได้
-- **Dashboard**: ป้าย LSL/USL เปลี่ยนเป็น LCL/UCL, เพิ่มเส้น Max NW · ปุ่ม **แสดง: ปกติ (ทั้งหมด) | Reject (เกิน Target)** — Reject แสดงเฉพาะน้ำหนักที่มากกว่า Target
+- **Dashboard**: ป้าย LSL/USL เปลี่ยนเป็น LCL/UCL, เพิ่มเส้น Max NW · ปุ่ม **แสดง: ปกติ (ทั้งหมด) | ไม่รวม Reject (นอกสเปก)** — ตัดชิ้นที่ต่ำกว่า LCL หรือเกินเพดาน (Max NW ถ้ามี ไม่งั้น UCL) ออกจากกราฟ / Histogram / KPI (เดิมแสดงเฉพาะชิ้นที่มากกว่า Target)
   (กราฟ/Histogram/KPI คิดจากชิ้นเหล่านี้ · เสียงแจ้งเตือน Cp/Cpk ยังคิดจากทุกชิ้น · เปลี่ยนเงื่อนไขที่ `isRejectValue()` ใน `dashboard.html`)
 - **Migration**: `backend/sql/migrate_v10_nw_max.sql` (เพิ่ม `Sessions.nw_max`, `Sessions.spec_source`) — ไม่รันเองก็ได้ backend จะเพิ่มคอลัมน์ให้ตอนใช้งานครั้งแรกถ้ามีสิทธิ์ `ALTER TABLE`
 
