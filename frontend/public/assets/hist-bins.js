@@ -192,9 +192,17 @@
       s += `<text x="${x}" y="${padT - 12}" font-size="${fs}" font-weight="700" fill="${c}" text-anchor="middle">${l} ${v}</text>`;
     };
     // ucl (ถ้าส่งมา และน้อยกว่า usl) = มี Max Net Weight: usl คือ Max (เพดานที่ยังผ่าน) ส่วน ucl วาดเป็นเส้นเตือนแยก
-    const hasMax = Number.isFinite(o.ucl) && Number.isFinite(usl) && o.ucl < usl;
-    vline(lsl, 'var(--limit, #D23A31)', 'LCL'); vline(usl, 'var(--limit, #D23A31)', hasMax ? 'Max' : 'UCL');
-    if (hasMax) vline(o.ucl, '#E3A008', 'UCL', true);
+    // เส้นเพดานบน: o.ucl = UCL, o.max = Max Net Weight (ตามที่ตั้งไว้ ค่าเท่าไหร่ก็แสดง) · usl = เพดานที่ยังผ่านจริง
+    // (ไม่ส่ง o.max = รูปแบบเดิม: ucl < usl แปลว่า usl คือ Max) · Max = UCL แสดงเป็นเส้นเดียวป้าย "UCL / Max"
+    const mx = Number.isFinite(o.max) ? o.max : (Number.isFinite(o.ucl) && Number.isFinite(usl) && o.ucl < usl ? usl : NaN);
+    const ucl = Number.isFinite(o.ucl) ? o.ucl : usl;
+    const hasMax = Number.isFinite(mx) && mx > ucl;
+    const RED = 'var(--limit, #D23A31)', AMB = '#E3A008';
+    vline(lsl, RED, 'LCL');
+    if (!Number.isFinite(mx)) vline(usl, RED, 'UCL');
+    else if (Math.abs(mx - ucl) < 1e-9) vline(ucl, RED, 'UCL / Max');
+    else if (mx > ucl) { vline(mx, RED, 'Max'); vline(ucl, AMB, 'UCL', true); }
+    else { vline(ucl, RED, 'UCL'); vline(mx, AMB, 'Max', true); }
     vline(target, 'var(--target, #F57C1F)', 'Target', true);
     if (Number.isFinite(lsl) && !h.specInRange) {
       s += `<text x="${W - padR}" y="${padT - 12}" font-size="${fs}" font-weight="700" fill="var(--limit, #D23A31)" text-anchor="end">สเปก LCL ${lsl} – ${hasMax ? 'Max' : 'UCL'} ${usl} g อยู่ห่างจากข้อมูล →</text>`;

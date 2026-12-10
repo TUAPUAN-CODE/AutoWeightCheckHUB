@@ -305,10 +305,20 @@
 // สเปกน้ำหนักสุทธิ: LSL = LCL, UCL = ขอบบนของ Control, MAX = Max Net Weight (ถ้ามี)
 // USL = เพดานที่ยังนับว่า "ผ่าน" = MAX ถ้ามี (และมากกว่า UCL) ไม่งั้น UCL — น้ำหนักที่เกิน UCL แต่ไม่เกิน MAX ยังอยู่ใน Spec
 // (โค้ดทุกส่วนที่ตัดสินผ่าน/ไม่ผ่าน, Cp/Cpk, โซนสี ใช้ SPEC.LSL / SPEC.USL นี้)
-const SPEC = { LSL:80.5, TARGET:82, UCL:85, MAX:null, USL:85 };
-function setSpec({ TARGET, LSL, UCL, MAX }){
+const SPEC = { LSL:80.5, TARGET:82, UCL:85, MAX:null, MAXV:null, USL:85 };
+function setSpec({ TARGET, LSL, UCL, MAX, MAXV }){
   const ucl = Number(UCL), mx = (MAX != null && MAX !== '' && Number.isFinite(Number(MAX)) && Number(MAX) > ucl) ? Number(MAX) : null;
-  Object.assign(SPEC, { TARGET:Number(TARGET), LSL:Number(LSL), UCL:ucl, MAX:mx, USL: mx != null ? mx : ucl });
+  // MAXV = Max Net Weight ตามที่ตั้งไว้ (ค่าเท่าไหร่ก็เก็บ ไว้วาดเส้น) · MAX/USL = เพดานผ่านจริง (Max ต้องมากกว่า UCL ถึงนับ)
+  const mv = (MAXV != null && MAXV !== '' && Number.isFinite(Number(MAXV))) ? Number(MAXV) : mx;
+  Object.assign(SPEC, { TARGET:Number(TARGET), LSL:Number(LSL), UCL:ucl, MAX:mx, MAXV:mv, USL: mx != null ? mx : ucl });
+}
+/** เส้นเพดานบนที่ต้องวาด: UCL + Max Net Weight (ถ้ามีค่า ไม่ว่าเท่าไหร่) · Max = UCL รวมเป็นเส้นเดียวป้าย "UCL / Max NW" · red = เส้นที่เป็นเพดานผ่านจริง */
+function upperLines(){
+  const ucl = SPEC.UCL, mv = SPEC.MAXV;
+  if(mv == null) return [{ v:ucl, label:'UCL', red:true }];
+  if(Math.abs(mv - ucl) < 1e-9) return [{ v:ucl, label:'UCL / Max NW', red:true }];
+  return mv > ucl ? [{ v:mv, label:'Max NW', red:true }, { v:ucl, label:'UCL', red:false }]
+                  : [{ v:ucl, label:'UCL', red:true }, { v:mv, label:'Max NW', red:false }];
 }
 /** ป้ายของเส้นเพดานผ่าน: Max ถ้ามี ไม่งั้น UCL */
 const upperName = ()=> SPEC.MAX != null ? 'Max NW' : 'UCL';
@@ -803,7 +813,7 @@ async function loadCurrentSession(){
     const doc = (s && s.nw_target != null) ? (()=>{
       const ucl = Number(s.nw_ucl != null ? s.nw_ucl : s.nw_target);
       const mx = s.nw_max != null && Number(s.nw_max) > ucl ? Number(s.nw_max) : null;
-      return { TARGET: Number(s.nw_target), LSL: Number(s.nw_lcl != null ? s.nw_lcl : s.nw_target), UCL: ucl, MAX: mx, USL: mx != null ? mx : ucl };
+      return { TARGET: Number(s.nw_target), LSL: Number(s.nw_lcl != null ? s.nw_lcl : s.nw_target), UCL: ucl, MAX: mx, MAXV: (s.nw_max != null && Number.isFinite(Number(s.nw_max))) ? Number(s.nw_max) : null, USL: mx != null ? mx : ucl };
     })() : null;
     const mach = machineSpec();
     SPEC_INFO = { src:'default', doc, machine:mach, mismatch: specMismatch(doc, mach), offData:false };
@@ -1469,7 +1479,7 @@ function renderHistogram(targetSvg, forceW, forceH){
   const W=forceW||1400, H=forceH||420;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); // ต้องเซ็ตใหม่ทุกครั้ง เพราะ modal ใช้ W/H ที่คำนวณจากขนาดจอจริง ไม่ใช่ 1400x420 ตายตัว
   // ช่องคำนวณจากข้อมูลจริง (assets/hist-bins.js): ไม่ซ่อนค่าใด ๆ — ค่าที่อยู่ไกลจากกลุ่มหลักรวมเป็นแท่ง "ต่ำกว่า / สูงกว่า" ที่ขอบ
-  const opt = { lsl:SPEC.LSL, usl:SPEC.USL, ucl:SPEC.MAX != null ? SPEC.UCL : undefined, target:SPEC.TARGET, zone:ZONE };
+  const opt = { lsl:SPEC.LSL, usl:SPEC.USL, ucl:SPEC.UCL, max:SPEC.MAXV != null ? SPEC.MAXV : undefined, target:SPEC.TARGET, zone:ZONE };
   const h = window.computeHistogram(allVals, opt);
   const outside = h.below.count + h.above.count;
   const w = h.width ? (h.width >= 1 ? h.width.toFixed(0) : h.width >= 0.1 ? h.width.toFixed(1) : h.width.toFixed(2)) : '–';
@@ -1649,7 +1659,7 @@ function xlPrepare(){
   }
   const ze = zoneEdges();
   const lines = [
-    [usl, XL_C.RD, 'dash', `${upperName()} ${xlFmt(usl,2)}`, 3], ...(SPEC.MAX != null ? [[SPEC.UCL, XL_C.OR, 'dash', `UCL ${xlFmt(SPEC.UCL,2)}`, 3]] : []), [ze.rHi, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rHi,1)}`, 1], [ze.yHi, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yHi,1)}`, 1],
+    ...upperLines().map(l => [l.v, l.red ? XL_C.RD : XL_C.OR, 'dash', `${l.label} ${xlFmt(l.v,2)}`, 3]), [ze.rHi, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rHi,1)}`, 1], [ze.yHi, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yHi,1)}`, 1],
     [tgt, XL_C.GR, 'solid', `Target ${xlFmt(tgt,2)}`, 3],
     [ze.yLo, XL_C.YL, 'dot', `เตือน ${xlFmt(ze.yLo,1)}`, 1], [ze.rLo, XL_C.OR, 'dot', `ใกล้ขอบ ${xlFmt(ze.rLo,1)}`, 1], [lsl, XL_C.RD, 'dash', `LCL ${xlFmt(lsl,2)}`, 3],
   ];
@@ -2178,7 +2188,7 @@ function xlDraw(now){
     const visMax = Math.max(0, ...cols.map(c=>Math.abs(c.o.v - d.tgt)).filter(Number.isFinite));
     const maxDev = Math.max(specHalf*1.15, Math.min(visMax, specHalf*2.5), 0.3);
     const DY = (dv)=> z0 - Math.max(-1, Math.min(1, dv/maxDev))*half;
-    for(const [dv, lab] of [[upLim, upperName()], [-dnLim, 'LCL']]){
+    for(const [dv, lab] of [...upperLines().map(l => [l.v - d.tgt, l.label]), [-dnLim, 'LCL']]){
       if(!(Math.abs(dv) <= maxDev)) continue;
       const y = DY(dv);
       ctx.strokeStyle = XL_C.RD; ctx.globalAlpha = 0.75; ctx.lineWidth = 1.2; ctx.setLineDash([6, 4]);
