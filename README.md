@@ -314,3 +314,9 @@ node backend/scripts/register-checkweighers.js --apply
 - **Dashboard**: ป้าย LSL/USL เปลี่ยนเป็น LCL/UCL, เพิ่มเส้น Max NW · ปุ่ม **แสดง: ปกติ (ทั้งหมด) | Reject (เกิน Target)** — Reject แสดงเฉพาะน้ำหนักที่มากกว่า Target
   (กราฟ/Histogram/KPI คิดจากชิ้นเหล่านี้ · เสียงแจ้งเตือน Cp/Cpk ยังคิดจากทุกชิ้น · เปลี่ยนเงื่อนไขที่ `isRejectValue()` ใน `dashboard.html`)
 - **Migration**: `backend/sql/migrate_v10_nw_max.sql` (เพิ่ม `Sessions.nw_max`, `Sessions.spec_source`) — ไม่รันเองก็ได้ backend จะเพิ่มคอลัมน์ให้ตอนใช้งานครั้งแรกถ้ามีสิทธิ์ `ALTER TABLE`
+
+### Dropdown ที่มาของค่าควบคุม (หน้าต่างเริ่มเอกสาร)
+หน้าต่างเริ่มเอกสาร (Monitor / Dashboard) มี Dropdown "ที่มาของค่าควบคุม" = **ระบบ (ฐานข้อมูล)** / **เครื่องชั่ง** / **คีย์เอง**
+เลือกแล้วพื้นที่ด้านล่างแสดง LCL / Target / UCL / Max Net Weight ที่จะได้ทันที · ฐานข้อมูลมีค่าครบ → เลือก "ระบบ" ให้อัตโนมัติ (เปลี่ยนได้) · ไม่มีค่า → ว่างไว้ให้เลือก
+`GET /api/specs/resolve` คืน `choices[]` ครบทั้ง 3 ที่มา (`id`, `available`, `values`) + `default_source` ·
+`POST /api/sessions/start` รับ `specChoice: {source:'database'|'machine'|'manual', values?}` (เลือกชัดเจนแล้วใช้ตามนั้นแม้ฐานข้อมูลมีค่า)

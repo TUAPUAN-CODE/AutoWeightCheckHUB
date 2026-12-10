@@ -127,12 +127,21 @@ async function resolve({ productCode, machine = null, mode }) {
     }
   }
   const complete = hasNwSpec(spec);
+  // ค่าจากฐานข้อมูล (รวมค่าที่ปรับหน้างาน) แยกจากค่าที่จะใช้ — ให้ Dropdown ในหน้าเริ่มเอกสารแสดงค่าของแต่ละที่มาได้ครบ
+  const dbSpec = effective(loaded.db, hasSite ? site : null);
+  const dbComplete = hasNwSpec(dbSpec);
+  const pickNw = (o) => (o ? { nwLCL: o.nwLCL ?? null, nwTarget: o.nwTarget ?? null, nwUCL: o.nwUCL ?? null, nwMax: o.nwMax ?? null } : null);
+  // ที่มาเริ่มต้นของ Dropdown: ฐานข้อมูลถ้ามีค่าครบ · โหมดบังคับ 'machine' และเครื่องมีค่า → เครื่องชั่ง · ไม่งั้นว่าง (ให้พนักงานเลือกเอง)
+  const defaultSource = m === 'machine' && machineSpec ? 'machine' : dbComplete ? 'database' : null;
   return {
     mode: m, used, source, spec, notes,
-    // ฐานข้อมูลไม่มีค่า (และยังไม่ได้ปรับหน้างาน) → หน้าเริ่มเอกสารให้พนักงานเลือก ดึงจากเครื่อง / กรอกเอง
+    // ฐานข้อมูลไม่มีค่า (และยังไม่ได้ปรับหน้างาน) → พนักงานต้องเลือกที่มา: เครื่องชั่ง / คีย์เอง
     needs_choice: !complete,
-    choices: complete ? [] : [
-      { id: 'machine', available: !!machineSpec, values: machineSpec },
+    default_source: defaultSource,
+    // ทุกที่มาที่เลือกได้ในหน้าเริ่มเอกสาร (Dropdown): ระบบ(ฐานข้อมูล) · เครื่องชั่ง · คีย์เอง
+    choices: [
+      { id: 'database', available: dbComplete, values: dbComplete ? pickNw(dbSpec) : null, origin: hasSite ? 'site' : loaded.fromCache ? 'cache' : 'database' },
+      { id: 'machine', available: !!machineSpec, values: pickNw(machineSpec) },
       { id: 'manual', available: true, values: null },
     ],
     effective_upper: effectiveUpper(spec),
@@ -162,7 +171,7 @@ async function fromChoice({ productCode, choice, machine = null }) {
     }
     nw = { nwLCL: Number(v.nwLCL), nwUCL: Number(v.nwUCL), nwTarget: Number(v.nwTarget), nwMax: isNum(v.nwMax) ? Number(v.nwMax) : null, nwUWL: null, nwLWL: null };
   } else {
-    throw new Error('ที่มาของค่าควบคุมไม่ถูกต้อง (ต้องเป็น machine หรือ manual)');
+    throw new Error('ที่มาของค่าควบคุมไม่ถูกต้อง (ต้องเป็น database, machine หรือ manual)');
   }
   validateFields(nw, null);
   return { spec: { ...base, ...nw }, source: choice.source };

@@ -155,7 +155,7 @@ class ScaleManager {
     if (!endTime && reader.activeSessionId) throw new Error('เครื่องนี้มีเอกสารที่กำลังทำงานอยู่แล้ว กรุณากดหยุดก่อน');
 
     // ค่าควบคุมของเอกสาร (snapshot ตอนกดเริ่ม): ฐานข้อมูลก่อน (ค่าที่ปรับหน้างาน แล้ว WGTCHR)
-    // ฐานข้อมูลไม่มีค่า → ใช้ที่พนักงานเลือก (opts.specChoice: ดึงจากเครื่อง | กรอกเอง) · สวิตช์ใน ตั้งค่า 'machine' ยังบังคับใช้ค่าจากเครื่องได้
+    // พนักงานเลือกที่มาใน Dropdown (opts.specChoice: ระบบ | เครื่องชั่ง | คีย์เอง) · ไม่ส่งมา → ใช้ตามค่าเริ่มต้น · สวิตช์ใน ตั้งค่า 'machine' ยังบังคับใช้ค่าจากเครื่องได้
     let spec = {};
     let specInfo = null;
     let specSourceName = null;
@@ -170,11 +170,20 @@ class ScaleManager {
       logger.warn(`หาค่าควบคุมไม่ได้ (จะเริ่มเอกสารต่อโดยไม่มี spec snapshot): ${err.message}`);
     }
     const choice = opts.specChoice && typeof opts.specChoice === 'object' ? opts.specChoice : null;
-    if (choice && !(specInfo && !specInfo.needs_choice)) {
+    if (choice && choice.source === 'database') {
+      // พนักงานเลือก "ระบบ" ชัดเจน → ใช้ค่าจากฐานข้อมูลเท่านั้น (ไม่ปนค่าจากเครื่องแม้ตั้งโหมดบังคับเครื่อง)
+      const dbInfo = await specSource.resolve({ productCode, machine, mode: 'database' });
+      if (dbInfo.needs_choice) throw new Error('ระบบ (ฐานข้อมูล) ยังไม่มีค่าควบคุมของสินค้านี้ — กรุณาเลือก เครื่องชั่ง หรือ คีย์เอง');
+      for (const n of dbInfo.notes) logger.warn(`[spec] ${productCode}: ${n}`);
+      spec = dbInfo.spec;
+      specSourceName = dbInfo.source;
+    } else if (choice && (choice.source === 'machine' || choice.source === 'manual')) {
       // throw ออกไปเลย (ไม่ลดระดับเป็นไม่มี spec) — พนักงานเลือกแล้วต้องได้ค่าตามนั้นหรือเห็น error
       const picked = await specSource.fromChoice({ productCode, choice, machine });
       spec = picked.spec;
       specSourceName = picked.source;
+    } else if (choice) {
+      throw new Error('ที่มาของค่าควบคุมไม่ถูกต้อง (ต้องเป็น database, machine หรือ manual)');
     }
 
     const { shift: sh, reportDate } = shift.classify(startTime);
