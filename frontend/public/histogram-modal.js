@@ -128,7 +128,7 @@
 
       await ensureBins();
       const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
-      const opts = { lsl: num(s.nw_lcl), usl: num(s.nw_max != null && Number(s.nw_max) > Number(s.nw_ucl) ? s.nw_max : s.nw_ucl), ucl: s.nw_max != null && Number(s.nw_max) > Number(s.nw_ucl) ? num(s.nw_ucl) : undefined, target: num(s.nw_target), zone: await loadZone() };
+      const opts = { lsl: num(s.nw_lcl), usl: num(s.nw_max != null && Number(s.nw_max) > Number(s.nw_ucl) ? s.nw_max : s.nw_ucl), ucl: num(s.nw_ucl), max: num(s.nw_max), target: num(s.nw_target), zone: await loadZone() };
       const hist = window.computeHistogram(values, opts);
       const outside = hist.below.count + hist.above.count;
       const w = hist.width >= 1 ? hist.width.toFixed(0) : hist.width >= 0.1 ? hist.width.toFixed(1) : hist.width.toFixed(2);
