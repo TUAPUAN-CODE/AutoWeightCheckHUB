@@ -12,6 +12,28 @@ function createReader(row) {
   return row.device_type === 'opcua' ? new CheckweigherReader(row) : new ScaleReader(row);
 }
 
+/** error ของ SQL Server เมื่อชน UNIQUE KEY / unique index (2627 / 2601) */
+function isDuplicateKey(err) {
+  return !!err && (err.number === 2627 || err.number === 2601 || /UNIQUE KEY|duplicate key/i.test(err.message || ''));
+}
+
+/** ข้อความภาษาไทยเมื่อ IP + Port ซ้ำกับเครื่องที่มีอยู่ (status 409) */
+function duplicateError(ip, port, dup) {
+  const where = `IP ${String(ip).trim()} พอร์ต ${port}`;
+  let msg;
+  if (!dup) {
+    msg = `${where} มีเครื่องอื่นใช้อยู่แล้ว — เครื่องเดียวกันเพิ่มซ้ำไม่ได้ ให้แก้ไขเครื่องเดิมแทน`;
+  } else {
+    const label = dup.line || dup.name || `#${dup.id}`;
+    msg = dup.enabled
+      ? `${where} เป็นของเครื่อง "${label}" อยู่แล้ว — กด "แก้ไข" ที่เครื่องนั้นแทนการเพิ่มใหม่`
+      : `${where} เป็นของเครื่อง "${label}" ที่ปิดใช้งานอยู่ — ดูที่ตัวกรอง "ปิดใช้งาน" แล้วกด "เปิดใช้งาน" หรือ "แก้ไข" ที่เครื่องนั้นแทนการเพิ่มใหม่`;
+  }
+  const err = new Error(msg);
+  err.status = 409;
+  return err;
+}
+
 class ScaleManager {
   constructor() {
     /** @type {Map<number, ScaleReader>} */
@@ -68,8 +90,29 @@ class ScaleManager {
   }
 
   // ------------------------------------------------------------ CRUD เครื่องชั่ง
+  /**
+   * IP + Port ต้องไม่ซ้ำกับเครื่องอื่น (UQ_Scales_ip_port) — เครื่องเดียวกัน = แถวเดียวในตาราง Scales
+   * ซ้ำ = error ภาษาไทยที่บอกว่าเป็นของเครื่องไหน (แทน error ดิบของ SQL)
+   * เครื่องที่ถูก "ลบ" แต่มีประวัติ (ปิดใช้งาน + ซ่อนจากรายการ) ถูกนำกลับมาแสดงในรายการ เพื่อให้เปิดใช้งาน/แก้ไขเครื่องนั้นได้
+   */
+  async assertIpPortFree(ip, port, exceptId) {
+    const rows = await db.listScales();
+    const dup = rows.find((r) => r.id !== Number(exceptId)
+      && String(r.ip).trim() === String(ip).trim() && Number(r.port) === Number(port));
+    if (!dup) return;
+    if (!this.readers.has(dup.id)) this.readers.set(dup.id, createReader(dup));
+    throw duplicateError(ip, port, dup);
+  }
+
   async addScale({ name, ip, port, line, serialNo, note, deviceType, enabled }) {
-    const id = await db.createScale({ name, ip, port, line, serialNo, note, deviceType, enabled });
+    await this.assertIpPortFree(ip, port, null);
+    let id;
+    try {
+      id = await db.createScale({ name, ip, port, line, serialNo, note, deviceType, enabled });
+    } catch (err) {
+      if (isDuplicateKey(err)) throw duplicateError(ip, port, null);
+      throw err;
+    }
     const rows = await db.listScales();
     const row = rows.find((r) => r.id === id);
     const reader = createReader(row);
@@ -81,16 +124,24 @@ class ScaleManager {
   async editScale(id, patch) {
     const existing = this.readers.get(Number(id));
     if (!existing) throw new Error('ไม่พบเครื่องชั่งนี้');
-    await db.updateScale(id, {
-      name: patch.name ?? existing.name,
-      ip: patch.ip ?? existing.ip,
-      port: patch.port ?? existing.port,
-      line: patch.line ?? existing.line,
-      serialNo: patch.serialNo ?? existing.serialNo,
-      note: patch.note !== undefined ? patch.note : existing.note,
-      enabled: patch.enabled ?? true,
-      deviceType: patch.deviceType ?? existing.deviceType ?? 'tcp',
-    });
+    const ip = patch.ip ?? existing.ip;
+    const port = patch.port ?? existing.port;
+    await this.assertIpPortFree(ip, port, id);
+    try {
+      await db.updateScale(id, {
+        name: patch.name ?? existing.name,
+        ip,
+        port,
+        line: patch.line ?? existing.line,
+        serialNo: patch.serialNo ?? existing.serialNo,
+        note: patch.note !== undefined ? patch.note : existing.note,
+        enabled: patch.enabled ?? true,
+        deviceType: patch.deviceType ?? existing.deviceType ?? 'tcp',
+      });
+    } catch (err) {
+      if (isDuplicateKey(err)) throw duplicateError(ip, port, null);
+      throw err;
+    }
     const rows = await db.listScales();
     const row = rows.find((r) => r.id === Number(id));
 

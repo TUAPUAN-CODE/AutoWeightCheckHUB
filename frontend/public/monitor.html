@@ -535,6 +535,7 @@ $('btnScaleSave').addEventListener('click', async () => {
     await loadScales();
   }catch(err){
     $('scaleModalErr').textContent = err.message;
+    loadScales().catch(() => {});   // IP/Port ซ้ำกับเครื่องที่ซ่อนอยู่ → เครื่องนั้นกลับมาในรายการ (ตัวกรอง "ปิดใช้งาน")
   }finally{
     btn.disabled = false;
   }

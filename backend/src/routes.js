@@ -171,7 +171,7 @@ router.post('/scales', async (req, res) => {
     const scale = await manager.addScale({ name, ip, port: Number(port), line, serialNo, note, deviceType, enabled: enabled !== false });
     res.status(201).json({ scale });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -180,7 +180,7 @@ router.put('/scales/:id', requireIntParam('id'), async (req, res) => {
     const scale = await manager.editScale(req.params.id, req.body || {});
     res.json({ scale });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(err.status || 400).json({ error: err.message });
   }
 });
 
