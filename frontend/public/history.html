@@ -44,7 +44,7 @@
 </head>
 <body data-page="history">
 <script src="assets/app-header.js"></script>
-<script src="report.js?v=f3qcpfb10"></script>
+<script src="report.js?v=f3qcpfb10-2612"></script>
 <script src="histogram-modal.js"></script>
 <main class="page">
 
@@ -150,8 +150,8 @@ if (window.AW_AUTH) window.AW_AUTH.then((a) => {
 });
 // รหัสฟอร์มบนหัวใบ WEIGHT CHECK RECORD — ค่าใน Settings (report.formCode) ที่ยังเป็นรหัสเก่าของฟอร์ม F3QCPFB8 ให้ใช้รหัสใหม่แทน
 // (ดู backend/sql/migrate_v11_form_f3qcpfb10.sql)
-const DEFAULT_FORM_CODE = 'F3QCPFB10-0-19/12/2026';
-const OLD_FORM_CODES = ['F3QCPFB8-1-01/9/2025'];
+const DEFAULT_FORM_CODE = 'F3QCPFB10-0-26/12/2026';
+const OLD_FORM_CODES = ['F3QCPFB8-1-01/9/2025', 'F3QCPFB10-0-19/12/2026'];
 let REPORT_FORM_CODE = DEFAULT_FORM_CODE;
 
 async function loadPassword(){
