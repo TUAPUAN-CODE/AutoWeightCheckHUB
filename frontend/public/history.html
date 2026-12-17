@@ -44,7 +44,7 @@
 </head>
 <body data-page="history">
 <script src="assets/app-header.js"></script>
-<script src="report.js"></script>
+<script src="report.js?v=f3qcpfb10"></script>
 <script src="histogram-modal.js"></script>
 <main class="page">
 
@@ -148,13 +148,18 @@ if (window.AW_AUTH) window.AW_AUTH.then((a) => {
   editNeedsPassword = !(a && (a.mode === 'entra' || a.mode === 'local'));
   $('ePasswordRow').style.display = editNeedsPassword ? '' : 'none';
 });
-let REPORT_FORM_CODE = 'F3QCPFB8-1-01/9/2025';
+// รหัสฟอร์มบนหัวใบ WEIGHT CHECK RECORD — ค่าใน Settings (report.formCode) ที่ยังเป็นรหัสเก่าของฟอร์ม F3QCPFB8 ให้ใช้รหัสใหม่แทน
+// (ดู backend/sql/migrate_v11_form_f3qcpfb10.sql)
+const DEFAULT_FORM_CODE = 'F3QCPFB10-0-19/12/2026';
+const OLD_FORM_CODES = ['F3QCPFB8-1-01/9/2025'];
+let REPORT_FORM_CODE = DEFAULT_FORM_CODE;
 
 async function loadPassword(){
   try{
     const data = await api('/api/settings');
-    if(data.settings && data.settings['report.formCode']) {
-      REPORT_FORM_CODE = data.settings['report.formCode'];
+    const code = data.settings && String(data.settings['report.formCode'] || '').trim();
+    if(code && !OLD_FORM_CODES.includes(code)) {
+      REPORT_FORM_CODE = code;
     }
   }catch(err){ /* ใช้ค่า default ถ้าโหลดไม่ได้ */ }
 }

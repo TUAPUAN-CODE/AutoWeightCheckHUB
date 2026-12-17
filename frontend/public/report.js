@@ -1,15 +1,15 @@
 /**
- * report.js — ใบ "WEIGHT CHECK RECORD" (F3QCPFB8-1) พิมพ์ / Export PDF ผ่าน window.print()
+ * report.js — ใบ "WEIGHT CHECK RECORD" (F3QCPFB10-0) พิมพ์ / Export PDF ผ่าน window.print()
  *
  * เรียกใช้: window.openWeightCheckReport(opts) — เปิดหน้าต่างใหม่ แล้วคำนวณ/วาดใบในหน้าต่างนั้นเอง
- * (ฝังข้อมูลน้ำหนักทั้งเอกสารไว้ในหน้า จะได้กด "ตัด Ghost weight" / แก้ช่วงตัด แล้วตัวเลขทั้งใบเปลี่ยนทันที)
+ * (ฝังข้อมูลน้ำหนักทั้งเอกสารไว้ในหน้า จะได้กด "Reject" (แสดงเฉพาะค่าในช่วง LCL–UCL) แล้วตัวเลขและแท่งการกระจายทั้งใบเปลี่ยนทันที)
  *
  * รูปแบบใบ:
  *  - ช่องเวลา 8 ช่องต่อแผ่น = ชั่วโมงละช่อง นับจากเวลาเริ่มเอกสาร (09:41–10:41, 10:41–11:41, …) เกิน 8 ชม. ขึ้นแผ่นใหม่
  *  - แต่ละช่อง: N = จำนวนชิ้น, AVG. = น้ำหนักเฉลี่ย, R = ต่ำสุด–สูงสุด ในชั่วโมงนั้น
  *  - ส่วนล่าง NET WEIGHT (g): การกระจายของ (น้ำหนัก − Target) ทีละ 0.5 g ตั้งแต่ >10 ถึง <-5 + เส้นแดงที่ UCL / LCL
  *    ช่องละ: จำนวนชิ้น + แท่ง, F/L = เวลาชิ้นแรก/ชิ้นสุดท้ายของชั่วโมงนั้น
- *  - CHECK LIST / REMARK รายชั่วโมง: คลิกพิมพ์ในใบได้ก่อนพิมพ์ (ปุ่ม "PASS ทุกช่องที่มีข้อมูล")
+ *  - ฟอร์ม F3QCPFB10-0: ไม่มีแถว CHECK LIST (Tare / ลูกน้ำ / กลิ่น / ใบพัด) และแถว REMARK รายชั่วโมงแล้ว
  */
 (function () {
   function escAttr(v) {
@@ -110,10 +110,8 @@
   tr.hist.ucl td.hscale, tr.hist.lcl td.hscale{ color:var(--red); }
   tr.hist.ucl td.hbar .rt, tr.hist.lcl td.hbar .rt{ background:#fff; padding:0 2px; }   /* ป้ายตัวเลขที่ตกบนเส้น: ให้เส้นขาดใต้ตัวอักษร */
   tr.hist.zero td.hscale{ background:var(--shade); }
-  td.edit{ font-family:"Noto Sans Thai","Tahoma","Leelawadee UI",sans-serif; font-size:12.5px; text-align:left; }
-  td.edit[contenteditable]:hover{ outline:1px dashed var(--navy); outline-offset:-2px; cursor:text; }
   td.remarkbig{ vertical-align:top; white-space:normal; font-family:"Noto Sans Thai","Tahoma",sans-serif; font-size:12px; padding:4px 6px; }
-  tr.checkrow td{ height:22px; } tr.remarkrow td{ height:24px; } tr.spacer td{ height:70px; }
+  tr.spacer td{ height:70px; }
   .sheetno{ text-align:right; font-size:11px; color:var(--muted); margin-top:4px; }
   @page{ size:A4 landscape; margin:6mm; }
   @media print{
@@ -121,22 +119,20 @@
     .toolbar{ display:none; }
     .sheet-wrap{ box-shadow:none; padding:0; margin:0; overflow:visible; zoom:0.59; break-after:page; max-width:none; }   /* 1812 px → กว้าง A4 แนวนอน */
     .sheet-wrap:last-child{ break-after:auto; }
-    td.edit[contenteditable]:hover{ outline:none; }
   }
 </style>
 </head>
 <body>
   <div class="toolbar">
     <div class="ghost" id="ghostBox">
-      <label><input type="checkbox" id="ghostOn"> ตัด Ghost weight (น้ำหนักผิดปกติ)</label>
-      <label>ต่ำกว่า <input type="number" id="ghostLo" step="0.1"> g</label>
-      <label>หรือสูงกว่า <input type="number" id="ghostHi" step="0.1"> g</label>
+      <label><input type="checkbox" id="ghostOn"> Reject (แสดงเฉพาะค่าในช่วง LCL–UCL)</label>
+      <label>LCL <input type="number" id="ghostLo" step="0.1"> g</label>
+      <label>UCL <input type="number" id="ghostHi" step="0.1"> g</label>
       <span class="hint" id="ghostHint"></span>
     </div>
     <span class="grow"></span>
     <label for="inspInput">QC INSPECTOR :</label>
     <input type="text" id="inspInput" placeholder="พิมพ์ชื่อผู้ตรวจสอบ" autocomplete="off">
-    <button type="button" id="btnPassAll">PASS ทุกช่องที่มีข้อมูล</button>
     <button type="button" class="primary" onclick="window.print()">Print / Export PDF</button>
   </div>
   <div id="sheets"></div>
@@ -160,15 +156,19 @@
     var GROUPS_PER_SHEET = 8, HOUR = 3600e3, STEP = 0.5, TOP = 10, BOTTOM = -5;
     var T = D.nwTarget;
 
-    // ---- ค่าตั้งต้นของช่วงตัด Ghost weight: มัธยฐาน ± max(15%, 8·σ ที่ประมาณจาก MAD) — ไม่อิง Target (กันกรณีเลือกสเปกผิด) ----
+    // ---- ช่วงของ Reject: LCL–UCL ของเอกสาร (แสดงเฉพาะค่าในช่วงนี้) — เริ่มต้นเปิด Reject ไว้ ----
+    // เอกสารที่ไม่มี LCL / UCL: ใช้มัธยฐาน ± max(15%, 8·σ ที่ประมาณจาก MAD) แทน
     var ws = D.rows.map(function (r) { return r[1]; }).sort(function (a, b) { return a - b; });
     var med = ws.length ? ws[ws.length >> 1] : (T || 0);
     var dev = ws.map(function (w) { return Math.abs(w - med); }).sort(function (a, b) { return a - b; });
     var mad = dev.length ? dev[dev.length >> 1] : 0;
     var spread = Math.max(0.15 * med, 8 * 1.4826 * mad, 1);
-    var state = { ghost: false, lo: Math.round((med - spread) * 10) / 10, hi: Math.round((med + spread) * 10) / 10 };
-    var EDIT_KEY = 'wcr-edits-' + D.docKey;                 // ช่องที่พิมพ์ในใบ (CHECK LIST/REMARK) จำแยกต่อเอกสาร
-    try { var saved = JSON.parse(sessionStorage.getItem(EDIT_KEY) || 'null'); } catch (e) { saved = null; }
+    var hasLimits = D.nwLcl != null && D.nwUcl != null && isFinite(D.nwLcl) && isFinite(D.nwUcl) && D.nwUcl > D.nwLcl;
+    var state = {
+      ghost: true,
+      lo: hasLimits ? D.nwLcl : Math.round((med - spread) * 10) / 10,
+      hi: hasLimits ? D.nwUcl : Math.round((med + spread) * 10) / 10,
+    };
 
     // TNE (OIML R 87 / กฎหมายชั่งตวงวัด) จากปริมาณสุทธิที่ระบุ — ใช้ LCL เป็นปริมาณที่ระบุบนฉลาก
     function tne(q) {
@@ -238,7 +238,7 @@
       return { groups: groups, removed: D.rows.length - rows.length, total: D.rows.length };
     }
 
-    function sheetHtml(groups, sheetNo, sheetCount, removed) {
+    function sheetHtml(groups, sheetNo, sheetCount) {
       var cols = '<col class="c-major"><col class="c-box"><col class="c-scale">' + '<col class="c-n"><col class="c-avg"><col class="c-r">'.repeat(GROUPS_PER_SHEET);
       var G = groups.concat([]); while (G.length < GROUPS_PER_SHEET) G.push(null);
       var statHead = G.map(function () { return '<td class="cell stathead">N</td><td class="cell stathead">AVG.</td><td class="cell stathead">R</td>'; }).join('');
@@ -251,7 +251,6 @@
       var maxCount = 1; groups.forEach(function (g) { g.hist.forEach(function (c) { if (c > maxCount) maxCount = c; }); });
 
       var remarkText = D.remark || ('Auto-generated from SPC Panel · Range: ' + D.rangeLabel);
-      if (removed > 0) remarkText += ' · ตัด Ghost weight ' + removed.toLocaleString('en-US') + ' ชิ้น (< ' + state.lo + ' g หรือ > ' + state.hi + ' g)';
       if (T == null) remarkText += ' · ไม่มี Target ในเอกสาร — ไม่แสดงการกระจาย';
 
       // ป้ายด้านซ้ายของส่วนการกระจาย (เรียงจากบนลงล่าง) — ที่เหลือรวมเป็นช่องหมายเหตุสูง
@@ -264,8 +263,7 @@
         var cls = 'hist' + lineClass(b) + (b.key === 0 ? ' zero' : '');
         var left = '';
         if (i < side.length) left = '<td class="cell hside lbl">' + side[i] + '</td>';
-        else if (i === side.length) left = '<td class="cell hside remarkbig" rowspan="' + (BINS.length - side.length - 1) + '">' + esc(remarkText) + '</td>';
-        else if (i === BINS.length - 1) left = '<td class="cell hside lbl bold">CHECK LIST:</td>';
+        else if (i === side.length) left = '<td class="cell hside remarkbig" rowspan="' + (BINS.length - side.length) + '">' + esc(remarkText) + '</td>';
         var mid = i === 0 ? '<td class="cell netlabel" rowspan="' + BINS.length + '">NET<br>WEIGHT<br>(g)</td>' : '';
         var cells = G.map(function (g, gi) {
           var c = g ? g.hist[i] : 0;
@@ -278,18 +276,6 @@
         }).join('');
         return '<tr class="' + cls + '"' + lineStyle(b) + '>' + left + mid + '<td class="cell hscale">' + b.label + '</td>' + cells + '</tr>';
       }).join('');
-
-      var CHECKS = ['Tare ตาชั่ง', 'ลูกน้ำตาชั่งตรงกลาง', 'กลิ่นวัตถุดิบหลังผสม', 'เปิดใบพัดถังพักสารละลาย'];
-      var checkRows = CHECKS.map(function (t, ci) {
-        return '<tr class="checkrow"><td class="cell thaicell" colspan="3">&nbsp;' + t + '</td>' + G.map(function (g, gi) {
-          var key = 's' + sheetNo + '-c' + ci + '-g' + gi;
-          return '<td class="cell edit" colspan="3" contenteditable="true" data-k="' + key + '" data-has="' + (g && g.n ? 1 : 0) + '">' + esc((saved && saved[key]) || '') + '</td>';
-        }).join('') + '</tr>';
-      }).join('');
-      var remarkRow = '<tr class="remarkrow"><td class="cell labelmajor bold shaded" colspan="3">REMARK:</td>' + G.map(function (g, gi) {
-        var key = 's' + sheetNo + '-r-g' + gi;
-        return '<td class="cell edit" colspan="3" contenteditable="true" data-k="' + key + '">' + esc((saved && saved[key]) || '') + '</td>';
-      }).join('') + '</tr>';
 
       return '<div class="sheet-wrap"><table class="form"><colgroup>' + cols + '</colgroup><tbody>' +
         '<tr class="titlebar"><td class="cell titlecell" colspan="11">i-Tail Corporation Public Company Limited</td><td class="cell titlecell titlecenter" colspan="9">WEIGHT CHECK RECORD</td><td class="cell titlecell" colspan="7" style="font-size:12px; text-align:center;">' + esc(D.formCode) + '</td></tr>' +
@@ -306,41 +292,30 @@
         '<tr><td class="cell labelmajor bold" colspan="3">CALCULATE MAX F/W:</td>' + blank24 + '</tr>' +
         '<tr><td class="cell labelmajor bold shaded">NET WEIGHT (g)</td><td class="cell box shaded"></td><td class="cell scale shaded"></td>' + statHead + '</tr>' +
         '<tr><td class="cell labelmajor bold">TARGET: ' + f1(T) + '</td><td class="cell box"></td><td class="cell scale"></td>' + statVals + '</tr>' +
-        hist + checkRows + remarkRow +
+        hist +
         '</tbody></table>' + (sheetCount > 1 ? '<div class="sheetno">แผ่นที่ ' + sheetNo + ' / ' + sheetCount + '</div>' : '') + '</div>';
     }
 
-    function saveEdits() {
-      var o = {};
-      document.querySelectorAll('td.edit[data-k]').forEach(function (td) { if (td.textContent.trim()) o[td.getAttribute('data-k')] = td.textContent.trim(); });
-      try { sessionStorage.setItem(EDIT_KEY, JSON.stringify(o)); } catch (e) { /* จำไม่ได้ก็ไม่เป็นไร */ }
-      saved = o;
-    }
     function render() {
       var r = compute();
       var sheets = [];
       for (var i = 0; i < r.groups.length; i += GROUPS_PER_SHEET) sheets.push(r.groups.slice(i, i + GROUPS_PER_SHEET));
-      $('sheets').innerHTML = sheets.map(function (gs, i) { return sheetHtml(gs, i + 1, sheets.length, r.removed); }).join('');
+      $('sheets').innerHTML = sheets.map(function (gs, i) { return sheetHtml(gs, i + 1, sheets.length); }).join('');
       var out = D.rows.filter(function (x) { return x[1] < state.lo || x[1] > state.hi; }).length;
       $('ghostHint').textContent = state.ghost
-        ? 'ตัดออก ' + r.removed.toLocaleString('en-US') + ' จาก ' + r.total.toLocaleString('en-US') + ' ชิ้น'
-        : 'พบน้ำหนักนอกช่วงนี้ ' + out.toLocaleString('en-US') + ' ชิ้น (ยังไม่ตัด)';
+        ? 'Reject ' + r.removed.toLocaleString('en-US') + ' จาก ' + r.total.toLocaleString('en-US') + ' ชิ้น (ไม่แสดงในใบ)'
+        : 'มีค่านอกช่วงนี้ ' + out.toLocaleString('en-US') + ' ชิ้น (ยังแสดงในใบ)';
       $('ghostBox').classList.toggle('on', state.ghost);
       var insp = $('inspInput').value.trim();
       document.querySelectorAll('.insp').forEach(function (el) { el.textContent = insp || '-'; el.addEventListener('input', function () { $('inspInput').value = el.textContent.trim(); }); });
-      document.querySelectorAll('td.edit').forEach(function (td) { td.addEventListener('input', saveEdits); });
     }
 
-    $('ghostLo').value = state.lo; $('ghostHi').value = state.hi;
+    $('ghostLo').value = state.lo; $('ghostHi').value = state.hi; $('ghostOn').checked = state.ghost;
     $('inspInput').value = D.inspectorName && D.inspectorName !== '-' ? D.inspectorName : '';
     $('ghostOn').addEventListener('change', function (e) { state.ghost = e.target.checked; render(); });
     $('ghostLo').addEventListener('change', function (e) { var v = parseFloat(e.target.value); if (isFinite(v)) state.lo = v; render(); });
     $('ghostHi').addEventListener('change', function (e) { var v = parseFloat(e.target.value); if (isFinite(v)) state.hi = v; render(); });
     $('inspInput').addEventListener('input', function () { document.querySelectorAll('.insp').forEach(function (el) { el.textContent = $('inspInput').value.trim() || '-'; }); });
-    $('btnPassAll').addEventListener('click', function () {
-      document.querySelectorAll('tr.checkrow td.edit[data-has="1"]').forEach(function (td) { if (!td.textContent.trim()) td.textContent = 'PASS'; });
-      saveEdits();
-    });
     render();
   }
 
