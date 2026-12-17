@@ -93,14 +93,18 @@ class ScaleManager {
   /**
    * IP + Port ต้องไม่ซ้ำกับเครื่องอื่น (UQ_Scales_ip_port) — เครื่องเดียวกัน = แถวเดียวในตาราง Scales
    * ซ้ำ = error ภาษาไทยที่บอกว่าเป็นของเครื่องไหน (แทน error ดิบของ SQL)
-   * เครื่องที่ถูก "ลบ" แต่มีประวัติ (ปิดใช้งาน + ซ่อนจากรายการ) ถูกนำกลับมาแสดงในรายการ เพื่อให้เปิดใช้งาน/แก้ไขเครื่องนั้นได้
+   * เครื่องที่มีในตารางแต่ไม่อยู่ในรายการ (เช่นถูกซ่อนก่อนมีการแก้นี้ หรือแก้ใน DB ตรง) ถูกนำกลับมาแสดง — เปิดใช้งานอยู่ = เริ่มเชื่อมต่อด้วย
    */
   async assertIpPortFree(ip, port, exceptId) {
     const rows = await db.listScales();
     const dup = rows.find((r) => r.id !== Number(exceptId)
       && String(r.ip).trim() === String(ip).trim() && Number(r.port) === Number(port));
     if (!dup) return;
-    if (!this.readers.has(dup.id)) this.readers.set(dup.id, createReader(dup));
+    if (!this.readers.has(dup.id)) {
+      const reader = createReader(dup);
+      this.readers.set(dup.id, reader);
+      if (dup.enabled) reader.start();
+    }
     throw duplicateError(ip, port, dup);
   }
 
@@ -178,7 +182,11 @@ class ScaleManager {
         line: row.line, serialNo: row.serial_no ?? row.serialNo, note: row.note, enabled: false,
         deviceType: row.device_type ?? row.deviceType,
       });
-      this.readers.delete(Number(id));
+      // คงไว้ในรายการแบบ "ปิดใช้งาน" (ไม่ซ่อน) — เหมือนหลัง restart ที่โหลดทุกแถวจาก DB
+      // ซ่อนไว้แล้วคนจะเพิ่มเครื่องเดิมซ้ำ (IP + Port ชน UQ_Scales_ip_port) และตัวนับ "ปิดใช้งาน" ไม่นับเครื่องนี้
+      const fresh = (await db.listScales()).find((r) => r.id === Number(id));
+      if (fresh) this.readers.set(fresh.id, createReader(fresh));
+      else this.readers.delete(Number(id));
       return { deleted: false, disabled: true };
     }
   }
