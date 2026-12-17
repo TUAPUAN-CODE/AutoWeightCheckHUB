@@ -30,6 +30,12 @@ function loadOpcua() {
   return opcua;
 }
 
+// เครื่องที่หลุดซ้ำ ๆ จะรอนานขึ้นก่อนต่อใหม่ (10 วินาที → 20 → 40 → ... สูงสุด 2 นาที)
+const RETRY_MIN_MS = 10000;
+const RETRY_MAX_MS = 120000;
+// รอ server ยืนยันการสร้าง subscription ไม่เกินนี้ ถ้าเกินถือว่าต่อไม่สำเร็จแล้วลองใหม่
+const SUBSCRIBE_TIMEOUT_MS = 20000;
+
 function num(v) {
   if (v === null || v === undefined) return null;
   const n = typeof v === 'bigint' ? Number(v) : Number(v);
@@ -79,6 +85,8 @@ class CheckweigherReader {
     this._subscription = null;
     this._pollTimer = null;
     this._snapTimer = null;
+    this._retryTimer = null;
+    this._retryMs = RETRY_MIN_MS; // รอก่อนต่อใหม่ — เพิ่มทีละเท่าเมื่อหลุดซ้ำ สูงสุด RETRY_MAX_MS
     this._pendingPiece = null; // { timer, delta }
     this._lastCount = null;
     this._countAtLoss = null; // ตัวนับตอนการเชื่อมต่อหลุด — ใช้คำนวณจำนวนชิ้นที่พลาดระหว่างหลุด
@@ -120,6 +128,7 @@ class CheckweigherReader {
   }
 
   _clearTimers() {
+    if (this._retryTimer) { clearTimeout(this._retryTimer); this._retryTimer = null; }
     if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
     if (this._snapTimer) { clearInterval(this._snapTimer); this._snapTimer = null; }
     if (this._pendingPiece) { clearTimeout(this._pendingPiece.timer); this._pendingPiece = null; }
@@ -175,13 +184,17 @@ class CheckweigherReader {
     });
     this._client = client;
 
+    // client เก่าที่ถูกปิดไปแล้วอาจยังส่ง event ตามมา — ไม่ให้ไปทับสถานะของการเชื่อมต่อใหม่
+    const current = () => !this._stopped && this._client === client;
+
     client.on('backoff', (retry, delay) => {
+      if (!current()) return;
       this.status = 'connecting';
       this.lastError = `เชื่อมต่อไม่ได้ ลองใหม่ครั้งที่ ${retry + 1} (อีก ${Math.round(delay / 1000)} วินาที)`;
       if (retry % 10 === 0) logger.warn(`[${this.name}] OPC UA ${this.endpoint} ${this.lastError}`);
     });
     client.on('connection_lost', () => {
-      if (this._stopped) return;
+      if (!current()) return;
       this.status = 'reconnecting';
       this.lastError = 'การเชื่อมต่อหลุด กำลังเชื่อมต่อใหม่';
       logger.warn(`[${this.name}] OPC UA connection lost`);
@@ -189,7 +202,7 @@ class CheckweigherReader {
       if (this._lastCount != null) this._countAtLoss = this._lastCount;
     });
     client.on('connection_reestablished', () => {
-      if (this._stopped) return;
+      if (!current()) return;
       this.status = 'connected';
       this.lastError = null;
       logger.info(`[${this.name}] OPC UA connection re-established`);
@@ -200,31 +213,52 @@ class CheckweigherReader {
 
     try {
       await client.connect(this.endpoint);
-      if (this._stopped) { await this._teardown(); return; }
+      if (!current()) { if (this._client === client) await this._teardown(); return; }
       const session = await client.createSession();
+      if (!current()) return;
       this._session = session;
-      await this._subscribe(lib, session);
+      await this._subscribe(lib, session, client);
+      if (!current()) return;
       this.status = 'connected';
       this.lastError = null;
       this.connectedAt = new Date();
+      this._retryMs = RETRY_MIN_MS;
       logger.info(`[${this.name}] OPC UA connected ${this.endpoint}`);
       this._event('connected', 'info', `เชื่อมต่อ ${this.endpoint}`);
 
       await this._poll();
+      if (!current()) return;
       this._pollTimer = setInterval(() => this._poll(), config.cw.pollIntervalMs);
       this._snapTimer = setInterval(() => this._snapshotToDb(), config.cw.snapshotIntervalMs);
     } catch (err) {
-      if (this._stopped) return;
-      this.status = 'error';
-      this.lastError = err.message;
-      logger.error(`[${this.name}] OPC UA error: ${err.message}`);
-      this._clearTimers();
-      await this._teardown();
-      setTimeout(() => this._connect(), 10000).unref();
+      if (!current()) return;
+      this._reconnectLater(`OPC UA error: ${err.message}`);
     }
   }
 
-  async _subscribe(lib, session) {
+  /**
+   * ปิดการเชื่อมต่อของเครื่องนี้แล้วต่อใหม่ภายหลัง (รอนานขึ้นทีละเท่าเมื่อหลุดซ้ำ)
+   * ใช้เมื่อ subscription/การเชื่อมต่อเสียจน node-opcua ซ่อมเองไม่ได้ — กระทบเฉพาะเครื่องนี้
+   */
+  _reconnectLater(reason) {
+    if (this._stopped || this._retryTimer) return;
+    const delay = this._retryMs;
+    this._retryMs = Math.min(this._retryMs * 2, RETRY_MAX_MS);
+    this.status = 'error';
+    this.lastError = `${reason} — ลองเชื่อมต่อใหม่ใน ${Math.round(delay / 1000)} วินาที`;
+    logger.error(`[${this.name}] ${this.lastError}`);
+    this._event('disconnected', 'alarm', `การเชื่อมต่อเสีย: ${reason}`);
+    if (this._lastCount != null) this._countAtLoss = this._lastCount;
+    this._clearTimers();
+    this._teardown().catch(() => {});
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      this._connect();
+    }, delay);
+    this._retryTimer.unref();
+  }
+
+  async _subscribe(lib, session, client) {
     const { ClientSubscription, ClientMonitoredItemGroup, AttributeIds, TimestampsToReturn } = lib;
     const subscription = ClientSubscription.create(session, {
       requestedPublishingInterval: config.cw.publishingIntervalMs,
@@ -235,6 +269,29 @@ class CheckweigherReader {
       priority: 10,
     });
     this._subscription = subscription;
+
+    // สำคัญ: ClientSubscription ส่ง event 'error' เมื่อสร้างไม่สำเร็จ (เช่นสายหลุดกลางทาง = "Connection Break")
+    // ถ้าไม่มีตัวรับ Node จะถือเป็น uncaught exception แล้วปิด backend ทั้งตัว (pm2 restart วน)
+    // ตอนนี้: รอให้สร้างเสร็จก่อนนับว่าเชื่อมต่อแล้ว และถ้าเสียภายหลังก็ต่อใหม่เฉพาะเครื่องนี้
+    const isCurrent = () => !this._stopped && this._client === client && this._subscription === subscription;
+    const started = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('สร้าง subscription ไม่สำเร็จภายในเวลา')), SUBSCRIBE_TIMEOUT_MS);
+      timer.unref();
+      subscription.once('started', () => { clearTimeout(timer); resolve(); });
+      subscription.once('error', (err) => { clearTimeout(timer); reject(err || new Error('subscription error')); });
+    });
+    subscription.on('error', (err) => {
+      if (!isCurrent()) return;
+      this._reconnectLater(`OPC UA subscription error: ${err && err.message ? err.message : err}`);
+    });
+    subscription.on('internal_error', (err) => {
+      if (!isCurrent()) return;
+      logger.warn(`[${this.name}] OPC UA subscription internal error: ${err && err.message ? err.message : err}`);
+    });
+    subscription.on('terminated', () => {
+      if (!isCurrent()) return;
+      this._reconnectLater('OPC UA subscription ถูกปิดจากฝั่งเครื่อง');
+    });
 
     const keys = Object.keys(TAGS.live);
     const items = keys.map((k) => ({ nodeId: TAGS.live[k], attributeId: AttributeIds.Value }));
@@ -252,6 +309,9 @@ class CheckweigherReader {
         .filter((x) => /^(weight|totalCount|rankCode)=/.test(x));
       logger.info(`[${this.name}] OPC UA revised sampling interval (ms): ${revised.join(', ')}`);
     });
+    group.on('err', (message) => {
+      logger.warn(`[${this.name}] OPC UA monitored items: ${message}`);
+    });
     group.on('changed', (monitoredItem, dataValue, index) => {
       try {
         this._onChange(keys[index], dataValue);
@@ -259,6 +319,8 @@ class CheckweigherReader {
         logger.error(`[${this.name}] handle change ${keys[index]}: ${err.message}`);
       }
     });
+
+    await started;
   }
 
   // ----------------------------------------------------------------- live data

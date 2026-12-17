@@ -116,6 +116,17 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('message', (msg) => {
   if (msg === 'shutdown') shutdown('pm2 shutdown'); // pm2 บน Windows ส่ง message นี้แทน signal
 });
+// กันพลาด: error จาก node-opcua (สายเครื่อง checkweigher หลุด) ต้องไม่ทำให้ backend ทั้งตัวดับ
+// — เครื่องที่มีปัญหาจะต่อใหม่เอง ส่วนเครื่องอื่นทำงานต่อ / error อื่นยังปิดโปรเซสให้ pm2 เปิดใหม่ตามเดิม
+process.on('uncaughtException', (err) => {
+  const stack = err && err.stack ? err.stack : String(err);
+  if (/node-opcua/i.test(stack)) {
+    logger.error(`OPC UA error ที่ไม่มีตัวรับ (backend ทำงานต่อ): ${stack}`);
+    return;
+  }
+  logger.error(`Uncaught exception: ${stack}`);
+  process.exit(1);
+});
 process.on('unhandledRejection', (err) => {
   logger.error(`Unhandled rejection: ${err && err.stack ? err.stack : err}`);
 });
