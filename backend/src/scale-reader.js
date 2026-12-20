@@ -116,7 +116,7 @@ class ScaleReader {
   _connect() {
     if (this._stopped) return;
 
-    const { socketTimeoutMs } = config.device;
+    const { keepAliveMs } = config.device;
     this.status = 'connecting';
     logger.info(`[${this.name}] Connecting to ${this.ip}:${this.port} ...`);
 
@@ -124,7 +124,12 @@ class ScaleReader {
     this._socket = socket;
     this._rawBuffer = '';
 
-    socket.setTimeout(socketTimeoutMs);
+    // ไม่ตัดการเชื่อมต่อเองเมื่อเครื่องชั่งเงียบ (ช่วงไม่ได้ชั่ง ไม่มีข้อมูลส่งมาเป็นเรื่องปกติ)
+    // เดิมตัดทิ้งทุก 30 วินาทีที่ไม่มีข้อมูล แล้วต่อใหม่ — ตัวแปลง LAN ของเครื่องชั่งที่รับได้ 1 connection
+    // ยังจำ session เก่าไว้ จึงปฏิเสธ/ไม่ตอบ connection ใหม่จนกว่าจะเคลียร์เอง (หลุดเอง แล้วกลับมาเอง)
+    // ใช้ TCP keepalive ของระบบปฏิบัติการแทน: ตัดเฉพาะเมื่อสาย/เครื่องปลายทางไม่ตอบจริง
+    socket.setKeepAlive(true, keepAliveMs);
+    socket.setNoDelay(true);
 
     socket.on('connect', () => {
       this.status = 'connected';
@@ -133,11 +138,6 @@ class ScaleReader {
     });
 
     socket.on('data', (chunk) => this._onData(chunk));
-
-    socket.on('timeout', () => {
-      logger.warn(`[${this.name}] Socket read timeout, reconnecting...`);
-      socket.destroy();
-    });
 
     socket.on('error', (err) => {
       this.status = 'error';

@@ -82,8 +82,9 @@ module.exports = {
   device: {
     ip: process.env.DEVICE_IP || '192.168.1.111',
     port: num('DEVICE_PORT', 1052),
-    // ถ้าไม่มีข้อมูลเข้ามาเกินนี้ (ms) ถือว่า connection ตาย แล้วต่อใหม่
-    socketTimeoutMs: num('SOCKET_TIMEOUT_SEC', 30) * 1000,
+    // TCP keepalive: เงียบนานเท่านี้ (ms) แล้ว OS เริ่มส่ง probe ถามปลายทาง — ไม่ตอบ = สายตายจริง จึงต่อใหม่
+    // (ไม่ตัดการเชื่อมต่อเพียงเพราะเครื่องชั่งไม่ส่งข้อมูล; SOCKET_TIMEOUT_SEC เดิมไม่ใช้แล้ว)
+    keepAliveMs: num('KEEPALIVE_SEC', 10) * 1000,
     reconnectDelayMs: num('RECONNECT_DELAY_SEC', 5) * 1000,
     // กันไม่ให้ insert ถี่เกินไป (วินาที) — 0 = เก็บทุกค่าที่อ่านได้
     minInsertIntervalMs: num('MIN_INSERT_INTERVAL_SEC', 0) * 1000,
