@@ -8,9 +8,10 @@
  * ไม่ใช้ไลบรารี: เขียน .xlsx เอง (zip แบบไม่บีบอัด) — window.downloadBlankWeightCheckXlsx(formCode)
  */
 (function () {
+  var CODE_BASE = 'F3QCPFC0';
   var GROUPS = 8, NCOL = 3 + GROUPS * 3;          // 27 คอลัมน์ (A..AA)
   var TOP = 10, BOTTOM = -5, STEP = 0.5;
-  var NAVY = 'FF191970', SHADE = 'FFF0F8FF', LIGHT = 'FFDFE3F0';
+  var NAVY = 'FF191970', SHADE = 'FFF0F8FF', LIGHT = 'FF9AA3CC';
 
   function colName(c) { var s = ''; c += 1; while (c > 0) { var m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
   function ref(r, c) { return colName(c) + (r + 1); }
@@ -25,14 +26,17 @@
     o = o || {};
     var key = JSON.stringify(o);
     if (xfKey[key] != null) return xfKey[key];
-    var color = o.red ? 'FFC0392B' : (o.mut ? 'FF6B7394' : NAVY);
+    var INK = o.black ? 'FF000000' : NAVY;
+    var color = o.red ? 'FFC0392B' : INK;
     var font = '<font>' + (o.b ? '<b/>' : '') + '<sz val="' + (o.sz || 10) + '"/><color rgb="' + color + '"/><name val="' + (o.thai ? 'Tahoma' : 'Courier New') + '"/></font>';
     var bd = o.bd || 'all', L = null, R = null, T = null, B = null;
-    if (bd === 'all') L = R = T = B = NAVY;
+    var bot = o.bot;
+    if (bd === 'all') L = R = T = B = INK;
     else if (bd === 'lr') { L = NAVY; R = NAVY; }
     else if (bd === 'l') L = NAVY;
     else if (bd === 'r') R = NAVY;
     else if (bd === 'scale') { T = LIGHT; B = LIGHT; }
+    if (bot) B = NAVY;
     var border = '<border>' + side('left', L) + side('right', R) + side('top', T) + side('bottom', B) + '<diagonal/></border>';
     var fill = o.fill ? '<fill><patternFill patternType="solid"><fgColor rgb="' + SHADE + '"/><bgColor indexed="64"/></patternFill></fill>' : null;
     var xf = '<xf numFmtId="0" fontId="' + idx(fonts, font) + '" fillId="' + (fill ? idx(fills, fill) : 0) + '" borderId="' + idx(borders, border) + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">' +
@@ -62,20 +66,20 @@
     heights[r] = 34; r++;
     merge(r, 0, r, 26, '\u2611 ITC: 333 Moo 2, Karnjanavanich Road,  Pavong Sub-district, Mueang Songkhla District, Songkhla 90100, Thailand', style({ b: true, sz: 10 }));
     heights[r] = 22; r++;
-    merge(r, 0, r, 7, 'DATE CHECK :', style({ sz: 10 }));
-    merge(r, 8, r, 14, 'PACKING LINE :', style({ sz: 10 }));
+    merge(r, 0, r, 7, 'DATE CHECK :', style({ b: true, sz: 10 }));
+    merge(r, 8, r, 14, 'PACKING LINE :', style({ b: true, sz: 10 }));
     merge(r, 15, r, 21, '', style({}));
-    merge(r, 22, r, 26, 'QC INSPECTOR :', style({ sz: 10 }));
+    merge(r, 22, r, 26, 'QC INSPECTOR :', style({ b: true, sz: 10 }));
     heights[r] = 30; r++;
     // GENERAL INFO
     put(r, 0, 'GENERAL INFO.', style({ b: true, fill: true, sz: 9 }));
     merge(r, 1, r + 2, 1, 'PRODUCT\nCODE', style({ b: true, fill: true, h: 'center', wrap: true, sz: 9 }));
     merge(r, 2, r + 2, 26, '', style({ b: true, h: 'center', sz: 12 }));
-    put(r + 1, 0, 'SIZE:', style({ sz: 9 }));
-    put(r + 2, 0, 'CUSTOMER:', style({ sz: 9 }));
+    put(r + 1, 0, 'SIZE:', style({ b: true, sz: 9 }));
+    put(r + 2, 0, 'CUSTOMER:', style({ b: true, sz: 9 }));
     r += 3;
     // TIME CHECK
-    put(r, 0, 'CODE:', style({ sz: 9 })); put(r, 1, 'TIME CHECK', style({ b: true, h: 'center', sz: 9 })); put(r, 2, '', N);
+    put(r, 0, 'CODE:', style({ b: true, sz: 9 })); put(r, 1, 'TIME CHECK', style({ b: true, h: 'center', sz: 9 })); put(r, 2, '', N);
     for (var g = 0; g < GROUPS; g++) merge(r, 3 + g * 3, r, 5 + g * 3, '', style({ b: true, h: 'center' }));
     heights[r] = 20; r++;
     // DIGITAL BALANCE + N/AVG/R + ค่าว่าง
@@ -85,7 +89,7 @@
     r += 2;
     // TOPPING / SOLUTION / CALCULATE MAX F/W
     ['TOPPING', 'SOLUTION'].forEach(function (lbl) {
-      put(r, 0, 'TARGET   LCL   UCL', style({ sz: 9 })); put(r, 1, lbl, style({ b: true, h: 'center', sz: 9 })); put(r, 2, '', N);
+      put(r, 0, 'TARGET   LCL   UCL', style({ b: true, sz: 9 })); put(r, 1, lbl, style({ b: true, h: 'center', sz: 9 })); put(r, 2, '', N);
       for (var c = 3; c < NCOL; c++) put(r, c, '', N);
       heights[r] = 20; r++;
     });
@@ -106,28 +110,41 @@
     labels.push('<' + BOTTOM);
     var side = ['UCL:', 'UWL:', 'LWL:', 'LCL:', 'Max NW:', ' T1<', ' T2<', 'REMARK'];
     var h0 = r;
-    merge(h0, 1, h0 + labels.length - 1, 1, 'NET\nWEIGHT\n(g)', style({ b: true, fill: true, h: 'center', wrap: true, sz: 9 }));
-    var sideSt = style({ sz: 9 });
+    merge(h0, 1, h0 + labels.length - 1, 1, 'NET\nWEIGHT\n(g)', style({ b: true, fill: true, h: 'center', wrap: true, sz: 9, bot: true }));
+    var sideSt = style({ b: true, sz: 9 });
     side.forEach(function (t, i) { put(h0 + i, 0, t, i === side.length - 1 ? style({ b: true, sz: 9, v: 'top' }) : sideSt); });
-    merge(h0 + side.length, 0, h0 + labels.length - 1, 0, '', style({ thai: true, sz: 9, v: 'top', wrap: true }));
+    merge(h0 + side.length, 0, h0 + labels.length - 1, 0, '', style({ thai: true, sz: 9, v: 'top', wrap: true, bot: true }));
     labels.forEach(function (lb, i) {
-      var zero = lb === '0';
-      put(h0 + i, 2, lb, style({ b: true, h: 'right', bd: 'scale', sz: 8, fill: zero }));
+      var zero = lb === '0', bot = i === labels.length - 1;
+      put(h0 + i, 2, lb, style({ b: true, h: 'right', bd: 'scale', sz: 9, fill: zero, bot: bot }));
       for (var gi = 0; gi < GROUPS; gi++) {
         var c = 3 + gi * 3;
-        put(h0 + i, c, '', style({ bd: 'l', h: 'right', b: true }));
+        put(h0 + i, c, '', style({ bd: 'l', h: 'right', b: true, bot: bot }));
         var mut = gi % 2 === 1;
-        merge(h0 + i, c + 1, h0 + i, c + 2, mut ? lb : '', style({ bd: 'r', h: mut ? 'right' : 'left', sz: 8, mut: mut }));
+        merge(h0 + i, c + 1, h0 + i, c + 2, mut ? lb : '', style({ bd: 'r', h: mut ? 'right' : 'left', sz: 9, b: true, bot: bot }));
       }
       heights[h0 + i] = 14;
     });
     var lastRow = h0 + labels.length - 1;
 
+    // ---------- หน้าที่ 2 (อยู่ในชีตเดียวกัน ขึ้นหน้าใหม่ตอนพิมพ์): ตารางควบคุมเอกสารสำหรับขึ้นทะเบียน ----------
+    var ST = style({ thai: true, sz: 12, b: true, wrap: true, black: true });
+    var r2 = lastRow + 2;                       // เว้น 1 แถว แล้วตัดหน้า
+    merge(r2, 6, r2, 12, 'ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)', ST);
+    merge(r2, 13, r2, 19, 'หมายเลขเอกสาร: ' + CODE_BASE, ST);
+    merge(r2 + 1, 6, r2 + 1, 12, 'ผู้อนุมัติ   (ปิยวัจน์  รักช่วย)', ST);
+    merge(r2 + 1, 13, r2 + 1, 16, 'แก้ไขครั้งที่: 0', ST);
+    merge(r2 + 1, 17, r2 + 1, 19, 'หน้าที่ 1/1', ST);
+    merge(r2 + 2, 6, r2 + 2, 12, 'วันที่อนุมัติ       18/12/26', ST);
+    merge(r2 + 2, 13, r2 + 2, 19, 'วันที่เริ่มใช้    26/12/26', ST);
+    [0, 1, 2].forEach(function (k) { heights[r2 + k] = 30; });
+    var pageBreakRow = lastRow + 1;             // ตัดหน้าหลังแถวสุดท้ายของใบ (นับจาก 1 = lastRow+1)
+    var lastAll = r2 + 2;
     // ---------- XML ----------
     var widths = [23, 12, 6]; for (g = 0; g < GROUPS; g++) widths.push(6, 9, 12);
     var cols = widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('');
     var rowsXml = '';
-    for (var rr = 0; rr <= lastRow; rr++) {
+    for (var rr = 0; rr <= lastAll; rr++) {
       var cs = '';
       for (var cc = 0; cc < NCOL; cc++) {
         var cell = cells[rr + ',' + cc];
@@ -140,7 +157,7 @@
       '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>' + cols + '</cols><sheetData>' + rowsXml + '</sheetData>' +
       '<mergeCells count="' + merges.length + '">' + merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>' +
       '<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0.2" footer="0.2"/>' +
-      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/></worksheet>';
+      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><rowBreaks count="1" manualBreakCount="1"><brk id="' + pageBreakRow + '" max="16383" man="1"/></rowBreaks></worksheet>';
     var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>' +

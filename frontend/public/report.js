@@ -61,7 +61,7 @@
     return `<!doctype html><html lang="th"><head><meta charset="utf-8">
 <title>WEIGHT CHECK RECORD - i-Tail Corporation ${escAttr(data.formCode)}</title>
 <style>
-  :root{ --navy:#191970; --shade:#F0F8FF; --red:#e0525c; --page-bg:#e9ebf2; --muted:#6b7394; }
+  :root{ --navy:#191970; --shade:#F0F8FF; --red:#e0525c; --page-bg:#e9ebf2; --muted:#191970; }
   *{box-sizing:border-box;}
   body{ margin:0; padding:20px; background:var(--page-bg); font-family:"Courier New","Consolas",ui-monospace,monospace; color:var(--navy); }
   .toolbar{ max-width:1900px; margin:0 auto 12px auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px 14px;
@@ -87,12 +87,12 @@
   tr.addrrow td.addrcell{ border:1px solid var(--navy); border-top:none; font-size:13px; font-weight:700; padding:5px 10px; white-space:normal; }
   .chkbox{ display:inline-block; width:15px; height:15px; border:2px solid var(--navy); text-align:center; line-height:13px; font-size:12px; margin-right:4px; color:var(--navy); font-weight:900; }
   tr.dprow td.dpcell{ border:1px solid var(--navy); padding:6px 10px; font-size:13px; white-space:normal; }
-  .fieldlabel{ font-weight:400; }
+  .fieldlabel{ font-weight:700; }
   .typed{ font-family:"Trebuchet MS","Segoe UI",sans-serif; font-weight:600; font-size:15px; border-bottom:1.5px solid var(--navy); padding:0 4px 1px 4px; }
   .typed:empty{ display:inline-block; min-width:150px; height:18px; vertical-align:bottom; }
   .qcinspector{ text-align:right; }
   .signature{ font-family:"Segoe Script","Brush Script MT",cursive; font-size:20px; font-weight:700; border-bottom:1.5px solid var(--navy); padding:0 10px 0 6px; color:var(--navy); display:inline-block; min-width:120px; }
-  td.labelmajor{ font-size:12.5px; white-space:normal; font-weight:400; }
+  td.labelmajor{ font-size:12.5px; white-space:normal; font-weight:700; }
   td.box{ text-align:center; font-size:12px; } td.scale{ text-align:right; font-weight:700; padding-right:6px; }
   td.prodval{ text-align:center; font-size:14px; white-space:normal; }
   td.timecell{ text-align:center; font-size:13px; font-weight:700; }
@@ -102,13 +102,15 @@
   td.netlabel{ text-align:center; font-weight:700; background:var(--shade); white-space:normal; font-size:12.5px; }
   /* ส่วนการกระจายน้ำหนัก */
   tr.hist td{ height:16px; padding-top:0; padding-bottom:0; font-size:11.5px; }
-  tr.hist td.hscale{ text-align:right; font-weight:700; padding-right:4px; padding-left:0; overflow:visible; text-overflow:clip; letter-spacing:-.2px; border-top-color:#dfe3f0; border-bottom-color:#dfe3f0; border-right:none; }
+  tr.hist td.hscale{ text-align:right; font-weight:700; padding-right:4px; padding-left:0; overflow:visible; text-overflow:clip; letter-spacing:-.2px; border-top-color:#9aa3cc; border-bottom-color:#9aa3cc; border-right:none; }
   tr.hist td.hn{ text-align:right; padding-right:5px; border-left:1px solid var(--navy); border-right:none; border-top:none; border-bottom:none; font-weight:700; }
   tr.hist td.hbar{ position:relative; border-left:none; border-right:1px solid var(--navy); border-top:none; border-bottom:none; padding:0 4px 0 2px; }
   /* แท่งทึบยาวตามจำนวน (จำนวนเป็นหลักพัน–หมื่น ขีดละ 1 ค่าแสดงไม่ได้) — ยาวสุด = ช่องที่มากที่สุดในแผ่น */
   tr.hist td.hbar .bar{ position:absolute; left:2px; top:3px; bottom:3px; background:var(--navy); border-radius:0 2px 2px 0; }
-  tr.hist td.hbar .rt{ position:absolute; right:5px; top:0; bottom:0; display:flex; align-items:center; font-size:11px; color:var(--navy); }
-  tr.hist td.hbar .rt.mut{ color:var(--muted); font-weight:700; }
+  tr.hist td.hbar .rt{ position:absolute; right:5px; top:0; bottom:0; display:flex; align-items:center; font-size:11.5px; font-weight:700; color:var(--navy); }
+  tr.hist td.hbar .rt.mut{ color:var(--navy); font-weight:700; }
+  tr.hist.last td{ border-bottom:1.5px solid var(--navy) !important; }
+  td.remarkbig{ border-bottom:1.5px solid var(--navy) !important; }
   tr.hist td.hside{ border-top:none; border-bottom:none; white-space:normal; vertical-align:top; }
   tr.hist td.hside.lbl{ border-top:1px solid var(--navy); border-bottom:1px solid var(--navy); vertical-align:middle; font-size:12px; }
   /* เส้นแดง "อยู่ที่" ค่า UCL / LCL ของสเปก: วาดในแถวที่ครอบค่านั้น ตำแหน่งตามค่าจริง (--uy / --ly) ไม่ใช่เส้นขอบแถว */
@@ -121,6 +123,9 @@
   td.remarkbig{ vertical-align:top; white-space:normal; font-family:"Noto Sans Thai","Tahoma",sans-serif; font-size:12px; padding:4px 6px; }
   tr.spacer td{ height:70px; }
   .sheetno{ text-align:right; font-size:11px; color:var(--muted); margin-top:4px; }
+  .ctrlwrap{ width:1812px; }
+  table.ctrl{ border-collapse:collapse; width:920px; margin:0 auto; table-layout:fixed; color:#000; font-family:"Noto Sans Thai","Tahoma",sans-serif; }
+  table.ctrl td{ border:1.5px solid #000; padding:8px 14px; font-size:17px; font-weight:700; height:46px; color:#000; }
   @page{ size:A4 landscape; margin:6mm; }
   @media print{
     body{ background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -269,7 +274,7 @@
         '&nbsp;T1&lt;' + (e1 != null ? fR(qn - e1) : DASH), '&nbsp;T2&lt;' + (e1 != null ? fR(qn - 2 * e1) : DASH), '<b>REMARK</b>',
       ];
       var hist = BINS.map(function (b, i) {
-        var cls = 'hist' + lineClass(b) + (b.key === 0 ? ' zero' : '');
+        var cls = 'hist' + lineClass(b) + (b.key === 0 ? ' zero' : '') + (i === BINS.length - 1 ? ' last' : '');
         var left = '';
         if (i < side.length) left = '<td class="cell hside lbl">' + side[i] + '</td>';
         else if (i === side.length) left = '<td class="cell hside remarkbig" rowspan="' + (BINS.length - side.length) + '">' + esc(remarkText) + '</td>';
@@ -311,6 +316,12 @@
       for (var i = 0; i < r.groups.length; i += GROUPS_PER_SHEET) sheets.push(r.groups.slice(i, i + GROUPS_PER_SHEET));
       if (!sheets.length) sheets.push([]);   // Blank Form = 1 แผ่นเปล่า
       $('sheets').innerHTML = sheets.map(function (gs, i) { return sheetHtml(gs, i + 1, sheets.length); }).join('');
+      if (D.blank) {   // Blank Form: หน้าที่ 2 = ตารางควบคุมเอกสาร (ขึ้นหน้าใหม่ตอนพิมพ์)
+        $('sheets').innerHTML += '<div class="sheet-wrap ctrlwrap"><table class="ctrl"><colgroup><col style="width:460px"><col style="width:300px"><col style="width:160px"></colgroup><tbody>' +
+          '<tr><td>ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)</td><td colspan="2">หมายเลขเอกสาร: F3QCPFC0</td></tr>' +
+          '<tr><td>ผู้อนุมัติ&nbsp;&nbsp; (ปิยวัจน์&nbsp; รักช่วย)</td><td>แก้ไขครั้งที่: 0</td><td>หน้าที่ 1/1</td></tr>' +
+          '<tr><td>วันที่อนุมัติ&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 18/12/26</td><td colspan="2">วันที่เริ่มใช้&nbsp;&nbsp;&nbsp; 26/12/26</td></tr></tbody></table></div>';
+      }
       var out = D.rows.filter(function (x) { return x[1] < state.lo || x[1] > state.hi; }).length;
       $('ghostHint').textContent = state.ghost
         ? 'Reject ' + r.removed.toLocaleString('en-US') + ' จาก ' + r.total.toLocaleString('en-US') + ' ชิ้น (ไม่แสดงในใบ)'
