@@ -44,7 +44,8 @@
 </head>
 <body data-page="history">
 <script src="assets/app-header.js"></script>
-<script src="report.js?v=f3qcpfb10-2612"></script>
+<script src="report.js?v=f3qcpfc0-2612"></script>
+<script src="blank-form.js?v=f3qcpfc0-2612"></script>
 <script src="histogram-modal.js"></script>
 <main class="page">
 
@@ -66,7 +67,7 @@
   <div class="f-field"><label>สถานะ</label><select id="fStatus"><option value="">ทั้งหมด</option><option value="running">กำลังทำ</option><option value="completed">เสร็จแล้ว</option><option value="aborted">ยกเลิก</option></select></div>
   <div class="f-field"><label>วันที่ (จาก)</label><input type="date" id="fFrom"></div>
   <div class="f-field"><label>วันที่ (ถึง)</label><input type="date" id="fTo"></div>
-  <div class="f-actions"><button class="btn primary" id="btnFilter" type="button"><svg class="i"><use href="assets/icons.svg#search"></use></svg>ค้นหา</button><button class="btn" id="btnClear" type="button">ล้างตัวกรอง</button></div>
+  <div class="f-actions"><button class="btn primary" id="btnFilter" type="button"><svg class="i"><use href="assets/icons.svg#search"></use></svg>ค้นหา</button><button class="btn" id="btnClear" type="button">ล้างตัวกรอง</button><button class="btn" id="btnBlankPdf" type="button" title="ใบ WEIGHT CHECK RECORD เปล่า สำหรับพิมพ์ / Export PDF">Blank Form PDF</button><button class="btn" id="btnBlankXlsx" type="button" title="ใบ WEIGHT CHECK RECORD เปล่า ไฟล์ Excel">Blank Form Excel</button></div>
 </div>
 
 <div class="table-wrap">
@@ -150,9 +151,11 @@ if (window.AW_AUTH) window.AW_AUTH.then((a) => {
 });
 // รหัสฟอร์มบนหัวใบ WEIGHT CHECK RECORD — ค่าใน Settings (report.formCode) ที่ยังเป็นรหัสเก่าของฟอร์ม F3QCPFB8 ให้ใช้รหัสใหม่แทน
 // (ดู backend/sql/migrate_v11_form_f3qcpfb10.sql)
-const DEFAULT_FORM_CODE = 'F3QCPFB10-0-26/12/2026';
-const OLD_FORM_CODES = ['F3QCPFB8-1-01/9/2025', 'F3QCPFB10-0-19/12/2026'];
+const DEFAULT_FORM_CODE = 'F3QCPFC0-0-26/12/2026';
+const OLD_FORM_CODES = ['F3QCPFB8-1-01/9/2025', 'F3QCPFB10-0-19/12/2026', 'F3QCPFB10-0-26/12/2026'];
 let REPORT_FORM_CODE = DEFAULT_FORM_CODE;
+$('btnBlankPdf').addEventListener('click', () => window.openBlankWeightCheckReport(REPORT_FORM_CODE));
+$('btnBlankXlsx').addEventListener('click', () => window.downloadBlankWeightCheckXlsx(REPORT_FORM_CODE));
 
 async function loadPassword(){
   try{
