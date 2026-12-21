@@ -123,6 +123,8 @@
   td.remarkbig{ vertical-align:top; white-space:normal; font-family:"Noto Sans Thai","Tahoma",sans-serif; font-size:12px; padding:4px 6px; }
   tr.spacer td{ height:70px; }
   .sheetno{ text-align:right; font-size:11px; color:var(--muted); margin-top:4px; }
+  table.ctrl{ border-collapse:collapse; width:1812px; table-layout:fixed; font-family:"Noto Sans Thai","Tahoma",sans-serif; }
+  table.ctrl td{ border:1.5px solid var(--navy); padding:14px 16px; font-size:24px; font-weight:700; height:70px; }
   @page{ size:A4 landscape; margin:6mm; }
   @media print{
     body{ background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -313,6 +315,12 @@
       for (var i = 0; i < r.groups.length; i += GROUPS_PER_SHEET) sheets.push(r.groups.slice(i, i + GROUPS_PER_SHEET));
       if (!sheets.length) sheets.push([]);   // Blank Form = 1 แผ่นเปล่า
       $('sheets').innerHTML = sheets.map(function (gs, i) { return sheetHtml(gs, i + 1, sheets.length); }).join('');
+      if (D.blank) {   // Blank Form: หน้าที่ 2 = ตารางควบคุมเอกสาร (ขึ้นหน้าใหม่ตอนพิมพ์)
+        $('sheets').innerHTML += '<div class="sheet-wrap"><table class="ctrl"><colgroup><col style="width:906px"><col style="width:604px"><col style="width:302px"></colgroup><tbody>' +
+          '<tr><td>ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)</td><td colspan="2">หมายเลขเอกสาร: F3QCPFC0</td></tr>' +
+          '<tr><td>ผู้อนุมัติ&nbsp;&nbsp; (ปิยวัจน์&nbsp; รักช่วย)</td><td>แก้ไขครั้งที่: 0</td><td>หน้าที่ 1/1</td></tr>' +
+          '<tr><td>วันที่อนุมัติ&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 18/12/26</td><td colspan="2">วันที่เริ่มใช้&nbsp;&nbsp;&nbsp; 26/12/26</td></tr></tbody></table></div>';
+      }
       var out = D.rows.filter(function (x) { return x[1] < state.lo || x[1] > state.hi; }).length;
       $('ghostHint').textContent = state.ghost
         ? 'Reject ' + r.removed.toLocaleString('en-US') + ' จาก ' + r.total.toLocaleString('en-US') + ' ชิ้น (ไม่แสดงในใบ)'
