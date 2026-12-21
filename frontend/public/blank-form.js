@@ -8,6 +8,7 @@
  * ไม่ใช้ไลบรารี: เขียน .xlsx เอง (zip แบบไม่บีบอัด) — window.downloadBlankWeightCheckXlsx(formCode)
  */
 (function () {
+  var CODE_BASE = 'F3QCPFC0';
   var GROUPS = 8, NCOL = 3 + GROUPS * 3;          // 27 คอลัมน์ (A..AA)
   var TOP = 10, BOTTOM = -5, STEP = 0.5;
   var NAVY = 'FF191970', SHADE = 'FFF0F8FF', LIGHT = 'FF9AA3CC';
@@ -143,17 +144,44 @@
       '<mergeCells count="' + merges.length + '">' + merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>' +
       '<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.25" bottom="0.25" header="0.2" footer="0.2"/>' +
       '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/></worksheet>';
+    // ---------- แผ่นที่ 2: ตารางควบคุมเอกสาร (สำหรับขึ้นทะเบียนเอกสาร) ----------
+    var ST = style({ thai: true, sz: 14, b: true, wrap: true });
+    var rows2 = [
+      [['ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)', 1], ['หมายเลขเอกสาร: ' + CODE_BASE, 2]],
+      [['ผู้อนุมัติ   (ปิยวัจน์  รักช่วย)', 1], ['แก้ไขครั้งที่: 0', 1], ['หน้าที่ 1/1', 1]],
+      [['วันที่อนุมัติ       18/12/26', 1], ['วันที่เริ่มใช้    26/12/26', 2]],
+    ];
+    var rows2Xml = '', merges2 = [];
+    rows2.forEach(function (row, ri) {
+      var cs2 = '', col = 0;
+      row.forEach(function (cellDef) {
+        var span = cellDef[1];
+        for (var k2 = 0; k2 < span; k2++) {
+          var txt = k2 === 0 ? cellDef[0] : '';
+          cs2 += txt === '' ? '<c r="' + ref(ri, col + k2) + '" s="' + ST + '"/>' : '<c r="' + ref(ri, col + k2) + '" s="' + ST + '" t="inlineStr"><is><t xml:space="preserve">' + esc(txt) + '</t></is></c>';
+        }
+        if (span > 1) merges2.push(ref(ri, col) + ':' + ref(ri, col + span - 1));
+        col += span;
+      });
+      rows2Xml += '<row r="' + (ri + 1) + '" ht="40" customHeight="1">' + cs2 + '</row>';
+    });
+    var sheet2 = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
+      '<sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>' +
+      '<cols><col min="1" max="1" width="40" customWidth="1"/><col min="2" max="2" width="26" customWidth="1"/><col min="3" max="3" width="18" customWidth="1"/></cols>' +
+      '<sheetData>' + rows2Xml + '</sheetData><mergeCells count="' + merges2.length + '">' + merges2.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>' +
+      '<pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>';
     var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<fonts count="' + fonts.length + '">' + fonts.join('') + '</fonts><fills count="' + fills.length + '">' + fills.join('') + '</fills><borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     return zip({
-      '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+      '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
       '_rels/.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
-      'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="WEIGHT CHECK RECORD" sheetId="1" r:id="rId1"/></sheets></workbook>',
-      'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+      'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Page 1" sheetId="1" r:id="rId1"/><sheet name="Page 2" sheetId="2" r:id="rId3"/></sheets></workbook>',
+      'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>',
       'xl/styles.xml': styles,
       'xl/worksheets/sheet1.xml': sheet,
+      'xl/worksheets/sheet2.xml': sheet2,
     });
   }
 
