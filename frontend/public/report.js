@@ -123,8 +123,9 @@
   td.remarkbig{ vertical-align:top; white-space:normal; font-family:"Noto Sans Thai","Tahoma",sans-serif; font-size:12px; padding:4px 6px; }
   tr.spacer td{ height:70px; }
   .sheetno{ text-align:right; font-size:11px; color:var(--muted); margin-top:4px; }
-  table.ctrl{ border-collapse:collapse; width:1812px; table-layout:fixed; font-family:"Noto Sans Thai","Tahoma",sans-serif; }
-  table.ctrl td{ border:1.5px solid var(--navy); padding:14px 16px; font-size:24px; font-weight:700; height:70px; }
+  .ctrlwrap{ width:1812px; }
+  table.ctrl{ border-collapse:collapse; width:920px; margin:0 auto; table-layout:fixed; color:#000; font-family:"Noto Sans Thai","Tahoma",sans-serif; }
+  table.ctrl td{ border:1.5px solid #000; padding:8px 14px; font-size:17px; font-weight:700; height:46px; color:#000; }
   @page{ size:A4 landscape; margin:6mm; }
   @media print{
     body{ background:#fff; padding:0; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
@@ -316,7 +317,7 @@
       if (!sheets.length) sheets.push([]);   // Blank Form = 1 แผ่นเปล่า
       $('sheets').innerHTML = sheets.map(function (gs, i) { return sheetHtml(gs, i + 1, sheets.length); }).join('');
       if (D.blank) {   // Blank Form: หน้าที่ 2 = ตารางควบคุมเอกสาร (ขึ้นหน้าใหม่ตอนพิมพ์)
-        $('sheets').innerHTML += '<div class="sheet-wrap"><table class="ctrl"><colgroup><col style="width:906px"><col style="width:604px"><col style="width:302px"></colgroup><tbody>' +
+        $('sheets').innerHTML += '<div class="sheet-wrap ctrlwrap"><table class="ctrl"><colgroup><col style="width:460px"><col style="width:300px"><col style="width:160px"></colgroup><tbody>' +
           '<tr><td>ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)</td><td colspan="2">หมายเลขเอกสาร: F3QCPFC0</td></tr>' +
           '<tr><td>ผู้อนุมัติ&nbsp;&nbsp; (ปิยวัจน์&nbsp; รักช่วย)</td><td>แก้ไขครั้งที่: 0</td><td>หน้าที่ 1/1</td></tr>' +
           '<tr><td>วันที่อนุมัติ&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; 18/12/26</td><td colspan="2">วันที่เริ่มใช้&nbsp;&nbsp;&nbsp; 26/12/26</td></tr></tbody></table></div>';

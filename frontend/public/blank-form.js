@@ -26,11 +26,12 @@
     o = o || {};
     var key = JSON.stringify(o);
     if (xfKey[key] != null) return xfKey[key];
-    var color = o.red ? 'FFC0392B' : NAVY;
+    var INK = o.black ? 'FF000000' : NAVY;
+    var color = o.red ? 'FFC0392B' : INK;
     var font = '<font>' + (o.b ? '<b/>' : '') + '<sz val="' + (o.sz || 10) + '"/><color rgb="' + color + '"/><name val="' + (o.thai ? 'Tahoma' : 'Courier New') + '"/></font>';
     var bd = o.bd || 'all', L = null, R = null, T = null, B = null;
     var bot = o.bot;
-    if (bd === 'all') L = R = T = B = NAVY;
+    if (bd === 'all') L = R = T = B = INK;
     else if (bd === 'lr') { L = NAVY; R = NAVY; }
     else if (bd === 'l') L = NAVY;
     else if (bd === 'r') R = NAVY;
@@ -127,16 +128,16 @@
     var lastRow = h0 + labels.length - 1;
 
     // ---------- หน้าที่ 2 (อยู่ในชีตเดียวกัน ขึ้นหน้าใหม่ตอนพิมพ์): ตารางควบคุมเอกสารสำหรับขึ้นทะเบียน ----------
-    var ST = style({ thai: true, sz: 14, b: true, wrap: true });
+    var ST = style({ thai: true, sz: 12, b: true, wrap: true, black: true });
     var r2 = lastRow + 2;                       // เว้น 1 แถว แล้วตัดหน้า
-    merge(r2, 0, r2, 10, 'ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)', ST);
-    merge(r2, 11, r2, 26, 'หมายเลขเอกสาร: ' + CODE_BASE, ST);
-    merge(r2 + 1, 0, r2 + 1, 10, 'ผู้อนุมัติ   (ปิยวัจน์  รักช่วย)', ST);
-    merge(r2 + 1, 11, r2 + 1, 19, 'แก้ไขครั้งที่: 0', ST);
-    merge(r2 + 1, 20, r2 + 1, 26, 'หน้าที่ 1/1', ST);
-    merge(r2 + 2, 0, r2 + 2, 10, 'วันที่อนุมัติ       18/12/26', ST);
-    merge(r2 + 2, 11, r2 + 2, 26, 'วันที่เริ่มใช้    26/12/26', ST);
-    [0, 1, 2].forEach(function (k) { heights[r2 + k] = 40; });
+    merge(r2, 6, r2, 12, 'ผู้จัดทำ: (พีรพัฒ ป่วนปั่น)', ST);
+    merge(r2, 13, r2, 19, 'หมายเลขเอกสาร: ' + CODE_BASE, ST);
+    merge(r2 + 1, 6, r2 + 1, 12, 'ผู้อนุมัติ   (ปิยวัจน์  รักช่วย)', ST);
+    merge(r2 + 1, 13, r2 + 1, 16, 'แก้ไขครั้งที่: 0', ST);
+    merge(r2 + 1, 17, r2 + 1, 19, 'หน้าที่ 1/1', ST);
+    merge(r2 + 2, 6, r2 + 2, 12, 'วันที่อนุมัติ       18/12/26', ST);
+    merge(r2 + 2, 13, r2 + 2, 19, 'วันที่เริ่มใช้    26/12/26', ST);
+    [0, 1, 2].forEach(function (k) { heights[r2 + k] = 30; });
     var pageBreakRow = lastRow + 1;             // ตัดหน้าหลังแถวสุดท้ายของใบ (นับจาก 1 = lastRow+1)
     var lastAll = r2 + 2;
     // ---------- XML ----------
